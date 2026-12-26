@@ -30,7 +30,7 @@ function RatingBar({ label, value, max = 100 }) {
   )
 }
 
-export default function ExternalStatsView({ profile, onProfileUpdated }) {
+export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSettings }) {
   const [steamId, setSteamId] = useState(profile?.steam_id || '')
   const [leetifyKey, setLeetifyKey] = useState(profile?.leetify_api_key || '')
   const [steamApiKey, setSteamApiKey] = useState(profile?.steam_api_key || '')
@@ -184,6 +184,15 @@ export default function ExternalStatsView({ profile, onProfileUpdated }) {
             >
               Open Leetify <ExternalLink className="w-3 h-3" />
             </a>
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-cyan-500/35 bg-[#070d16] text-cyan-300 hover:border-cyan-400 cursor-pointer"
+              >
+                Manage Keys in Settings
+              </button>
+            )}
           </div>
         </div>
 

@@ -258,7 +258,7 @@ export const api = {
     } catch (err) {
       if (err.message?.includes('Leetify API') || err.message?.includes('No public')) throw err
       throw new Error(
-        'Leetify blocked the direct browser request (CORS). Run Start-CS2ReplayCoach.bat locally or configure the Companion Backend URL in the Steam Sync tab.',
+        'Leetify blocked the direct browser request (CORS). Run Start-CS2ReplayCoach.bat locally or configure the Companion Backend URL in the Settings tab.',
       )
     }
   },
@@ -267,7 +267,7 @@ export const api = {
     const base = externalApiBase()
     if (isBrowserMode() && !base) {
       throw new Error(
-        'Steam Web API blocks direct browser requests (CORS). Run Start-CS2ReplayCoach.bat locally or set your Companion Backend URL in the Steam Sync tab.',
+        'Steam Web API blocks direct browser requests (CORS). Run Start-CS2ReplayCoach.bat locally or set your Companion Backend URL in the Settings tab.',
       )
     }
     return requestJson(`${base}/api/external/steam-stats`, {

@@ -4,7 +4,6 @@ import {
   Crosshair,
   Gauge,
   Globe,
-  KeyRound,
   LayoutGrid,
   List,
   Loader2,
@@ -12,6 +11,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Settings,
   Trash2,
   User,
 } from 'lucide-react'
@@ -25,7 +25,7 @@ import MatchSidebar from './components/MatchSidebar'
 import ProfileOnboarding from './components/ProfileOnboarding'
 import RadarComparisonChart from './components/RadarComparisonChart'
 import Replay2DViewer from './components/Replay2DViewer'
-import SteamSyncView from './components/SteamSyncView'
+import SettingsView from './components/SettingsView'
 import TrendLineChart from './components/TrendLineChart'
 
 const RESULT_BADGE = {
@@ -37,10 +37,10 @@ const RESULT_BADGE = {
 const NAV_TABS = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
   { key: 'replay', label: '2D Replay', icon: MapIcon },
-  { key: 'steam', label: 'Steam Sync', icon: KeyRound },
   { key: 'external', label: 'External Stats', icon: Globe },
   { key: 'matches', label: 'Matches', icon: List },
   { key: 'benchmarks', label: 'Benchmarks', icon: Gauge },
+  { key: 'settings', label: 'Settings', icon: Settings },
 ]
 
 function BenchmarksView({ rankTiers, selectedTier, onChangeTier }) {
@@ -551,7 +551,7 @@ export default function App() {
 
         {/* Right: Controls */}
         <div className="flex items-center gap-2 shrink-0">
-          {matches.length > 0 && activeNav !== 'benchmarks' && activeNav !== 'steam' && activeNav !== 'external' && (
+          {matches.length > 0 && activeNav !== 'benchmarks' && activeNav !== 'settings' && activeNav !== 'external' && (
             <div className="hidden md:flex items-center gap-1.5">
               <label htmlFor="rank-tier-select" className="text-[10px] font-mono uppercase tracking-wider text-slate-400 whitespace-nowrap">
                 Compare vs
@@ -623,11 +623,19 @@ export default function App() {
                 <div className="border-t border-cyan-500/20 p-1.5 space-y-0.5">
                   <button
                     type="button"
+                    onClick={() => { setProfileMenuOpen(false); setActiveNav('settings') }}
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-200 hover:bg-cyan-500/10 transition cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5 text-cyan-400" />
+                    Settings &amp; Steam Sync
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => { setProfileMenuOpen(false); setProfileModal('edit') }}
                     className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-200 hover:bg-cyan-500/10 transition cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5 text-slate-400" />
-                    Edit Active Profile
+                    Quick Edit Profile
                   </button>
                   <button
                     type="button"
@@ -707,15 +715,18 @@ export default function App() {
               selectedTier={compareTier}
               onChangeTier={handleChangeTier}
             />
-          ) : activeNav === 'steam' ? (
-            <SteamSyncView
+          ) : activeNav === 'settings' ? (
+            <SettingsView
               profile={activeProfile}
               rankTiers={rankTiers}
               onProfileUpdated={(updated) =>
                 setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
               }
+              onDeleteProfile={handleDeleteProfile}
               onMatchImported={handleUploaded}
               onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
+              onOpenWatcher={() => setUploadState({ open: true, tab: 'watcher' })}
+              onOpenExternalStats={() => setActiveNav('external')}
             />
           ) : activeNav === 'external' ? (
             <ExternalStatsView
@@ -723,6 +734,7 @@ export default function App() {
               onProfileUpdated={(updated) =>
                 setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
               }
+              onOpenSettings={() => setActiveNav('settings')}
             />
           ) : activeNav === 'matches' ? (
             <MatchesTableView
