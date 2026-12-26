@@ -9,6 +9,7 @@ export default function ProfileOnboarding({
   onCancel,
   onDelete,
   parserReady = true,
+  browserMode = false,
 }) {
   const [displayName, setDisplayName] = useState(initialProfile?.display_name || '')
   const [steamId, setSteamId] = useState(initialProfile?.steam_id || '')
@@ -91,7 +92,13 @@ export default function ProfileOnboarding({
               {mode === 'onboarding' && (
                 <p className="text-[11px] text-slate-400 flex items-center gap-1">
                   <ShieldCheck className={`w-3 h-3 ${parserReady ? 'text-emerald-400' : 'text-amber-400'}`} />
-                  <span>{parserReady ? 'CS2 Replay Coach · demoparser2 ready' : 'CS2 Replay Coach'}</span>
+                  <span>
+                    {parserReady
+                      ? browserMode
+                        ? 'CS2 Replay Coach · Browser WASM ready'
+                        : 'CS2 Replay Coach · demoparser2 ready'
+                      : 'CS2 Replay Coach'}
+                  </span>
                 </p>
               )}
             </div>
@@ -218,7 +225,11 @@ export default function ProfileOnboarding({
         <div className="w-full max-w-md space-y-4">
           {card}
           <p className="text-center text-[11px] text-slate-500">
-            All replays are parsed locally on your machine with <code className="text-slate-400">demoparser2</code> and stored in SQLite.
+            {browserMode ? (
+              <>Replays are parsed 100% locally in your browser with <code className="text-slate-400">cs2parser</code> WASM and saved in <code className="text-slate-400">localStorage</code>.</>
+            ) : (
+              <>All replays are parsed locally on your machine with <code className="text-slate-400">demoparser2</code> and stored in SQLite.</>
+            )}
           </p>
         </div>
       </div>

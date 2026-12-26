@@ -1,5 +1,7 @@
 # CS2 Replay Coach
 
+**Live Web App:** [https://lexkozd.github.io/cs2-replay-coach/](https://lexkozd.github.io/cs2-replay-coach/) *(runs 100% locally in your browser using `cs2parser` WASM + `localStorage` — no install or server needed!)*
+
 Local-first Counter-Strike 2 replay analyzer and coaching dashboard. Create your player profile, upload your `.dem` files, compare your performance against your CS2 Premier rank tier, and get deterministic, actionable coaching feedback — with zero cloud dependency or API keys required.
 
 ## Features

@@ -20,6 +20,7 @@ export default function EmptyMatchUpload({
   const [dragActive, setDragActive] = useState(false)
   const [rankTier, setRankTier] = useState(profile.rank_tier || '10k-15k (Blue)')
   const [submitting, setSubmitting] = useState(false)
+  const [parseProgress, setParseProgress] = useState(null)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
   const fileInputRef = useRef(null)
@@ -52,6 +53,7 @@ export default function EmptyMatchUpload({
       return
     }
     setSubmitting(true)
+    setParseProgress(0)
     setError('')
     setSuccessMsg('')
     try {
@@ -60,6 +62,7 @@ export default function EmptyMatchUpload({
         profile.id,
         rankTier,
         profile.steam_id || profile.display_name,
+        (pct) => setParseProgress(pct),
       )
       setSuccessMsg(
         `Parsed ${result.match.map_name} (${result.match.score_team}-${result.match.score_enemy}) and added ${result.crowd_peers_added} lobby peers to ${rankTier}.`,
@@ -71,6 +74,7 @@ export default function EmptyMatchUpload({
       setError(err.message || 'Failed to parse CS2 .dem file.')
     } finally {
       setSubmitting(false)
+      setParseProgress(null)
     }
   }
 
@@ -196,7 +200,11 @@ export default function EmptyMatchUpload({
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-slate-950 transition cursor-pointer"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {submitting ? 'Parsing .dem Replay...' : 'Parse & Analyze Demo'}
+            {submitting
+              ? parseProgress !== null && parseProgress > 0
+                ? `Parsing .dem... ${parseProgress}%`
+                : 'Parsing .dem Replay...'
+              : 'Parse & Analyze Demo'}
           </button>
         </div>
       </form>

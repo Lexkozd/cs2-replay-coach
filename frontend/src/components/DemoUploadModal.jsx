@@ -8,7 +8,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react'
-import { api } from '../api'
+import { api, isBrowserMode } from '../api'
 
 export default function DemoUploadModal({
   open,
@@ -25,6 +25,7 @@ export default function DemoUploadModal({
   const [rankTier, setRankTier] = useState(defaultRankTier || profile?.rank_tier || '10k-15k (Blue)')
   const [focusPlayer, setFocusPlayer] = useState(profile?.steam_id || profile?.display_name || '')
   const [submitting, setSubmitting] = useState(false)
+  const [parseProgress, setParseProgress] = useState(null)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
   const fileInputRef = useRef(null)
@@ -84,10 +85,17 @@ export default function DemoUploadModal({
       return
     }
     setSubmitting(true)
+    setParseProgress(0)
     setError('')
     setSuccessMsg('')
     try {
-      const result = await api.uploadDemo(file, profile.id, rankTier, focusPlayer)
+      const result = await api.uploadDemo(
+        file,
+        profile.id,
+        rankTier,
+        focusPlayer,
+        (pct) => setParseProgress(pct),
+      )
       setSuccessMsg(
         `Parsed ${result.match.map_name} (${result.match.score_team}-${result.match.score_enemy}) and added ${result.crowd_peers_added} lobby peers to ${rankTier} benchmarks.`,
       )
@@ -101,6 +109,7 @@ export default function DemoUploadModal({
       setError(err.message || 'Failed to parse .dem replay file.')
     } finally {
       setSubmitting(false)
+      setParseProgress(null)
     }
   }
 
@@ -249,14 +258,36 @@ export default function DemoUploadModal({
                       {(file.size / (1024 * 1024)).toFixed(2)} MB · Click to change file
                     </p>
                   </div>
-                ) : (
+                ) : isBrowserMode() ? (
+            <div className="space-y-3 rounded-xl bg-[#0d1320] border border-slate-800 p-4 text-xs text-slate-300 leading-relaxed">
+              <p className="font-semibold text-cyan-300">Browser Mode Active</p>
+              <p>
+                Web browsers cannot automatically watch folders on your computer for security reasons. Use the{' '}
+                <button
+                  type="button"
+                  onClick={() => setTab('upload')}
+                  className="text-cyan-400 underline cursor-pointer"
+                >
+                  Drag &amp; Drop .dem
+                </button>{' '}
+                tab to analyze replays directly in your browser.
+              </p>
+              <p className="text-slate-400">
+                For automatic CS2 replay folder scanning and SQLite storage, run{' '}
+                <code className="text-slate-200">Start-CS2ReplayCoach.bat</code> locally.
+              </p>
+            </div>
+          ) : (
                   <div className="space-y-1.5">
                     <UploadCloud className="w-8 h-8 mx-auto text-cyan-400" />
                     <p className="text-sm font-medium text-slate-200">
                       Drop your CS2 <code className="text-cyan-300">.dem</code> here or <span className="text-cyan-400 underline">browse</span>
                     </p>
                     <p className="text-xs text-slate-500">
-                      Parsed locally using <code className="text-slate-400">demoparser2</code>
+                      Parsed locally using{' '}
+                      <code className="text-slate-400">
+                        {isBrowserMode() ? 'cs2parser (WASM)' : 'demoparser2'}
+                      </code>
                     </p>
                   </div>
                 )}
@@ -310,10 +341,33 @@ export default function DemoUploadModal({
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 disabled:cursor-not-allowed text-xs font-bold text-slate-950 transition cursor-pointer"
                 >
                   {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  {submitting ? 'Parsing .dem...' : 'Parse & Analyze'}
+                  {submitting
+                    ? parseProgress !== null && parseProgress > 0
+                      ? `Parsing... ${parseProgress}%`
+                      : 'Parsing .dem...'
+                    : 'Parse & Analyze'}
                 </button>
               </div>
             </form>
+          ) : isBrowserMode() ? (
+            <div className="space-y-3 rounded-xl bg-[#0d1320] border border-slate-800 p-4 text-xs text-slate-300 leading-relaxed">
+              <p className="font-semibold text-cyan-300">Browser Mode Active</p>
+              <p>
+                Web browsers cannot automatically watch folders on your computer for security reasons. Use the{' '}
+                <button
+                  type="button"
+                  onClick={() => setTab('upload')}
+                  className="text-cyan-400 underline cursor-pointer"
+                >
+                  Drag &amp; Drop .dem
+                </button>{' '}
+                tab to analyze replays directly in your browser.
+              </p>
+              <p className="text-slate-400">
+                For automatic CS2 replay folder scanning and SQLite storage, run{' '}
+                <code className="text-slate-200">Start-CS2ReplayCoach.bat</code> locally.
+              </p>
+            </div>
           ) : (
             <div className="space-y-4">
               <p className="text-xs text-slate-400">

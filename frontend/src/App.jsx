@@ -10,7 +10,7 @@ import {
   Upload,
   User,
 } from 'lucide-react'
-import { api, formatMapName, formatShortDate, ordinalSuffix } from './api'
+import { api, formatMapName, formatShortDate, isBrowserMode, ordinalSuffix } from './api'
 import CoachingCards from './components/CoachingCards'
 import DemoUploadModal from './components/DemoUploadModal'
 import EmptyMatchUpload from './components/EmptyMatchUpload'
@@ -35,6 +35,7 @@ export default function App() {
     '20k+ (Pink/Red)',
   ])
   const [parserReady, setParserReady] = useState(true)
+  const [browserMode, setBrowserMode] = useState(isBrowserMode())
   const [profiles, setProfiles] = useState([])
   const [activeProfileId, setActiveProfileId] = useState(null)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
@@ -129,6 +130,7 @@ export default function App() {
       ])
       if (health.rank_tiers?.length) setRankTiers(health.rank_tiers)
       setParserReady(Boolean(health.demoparser2_available))
+      setBrowserMode(health.parser_engine === 'browser-wasm' || isBrowserMode())
       setProfiles(profileList)
 
       const storedId = Number(localStorage.getItem('cs2_active_profile_id'))
@@ -290,6 +292,7 @@ export default function App() {
         mode="onboarding"
         rankTiers={rankTiers}
         parserReady={parserReady}
+        browserMode={browserMode}
         onSubmit={handleCreateProfile}
       />
     )
@@ -309,7 +312,13 @@ export default function App() {
             </h1>
             <p className="text-[10px] text-slate-400 flex items-center gap-1.5">
               <ShieldCheck className={`w-3 h-3 ${parserReady ? 'text-emerald-400' : 'text-amber-400'}`} />
-              <span>{parserReady ? 'demoparser2 ready' : 'parser unavailable'}</span>
+              <span>
+                {parserReady
+                  ? browserMode
+                    ? 'Browser WASM parser ready'
+                    : 'demoparser2 ready'
+                  : 'parser unavailable'}
+              </span>
             </p>
           </div>
         </div>
