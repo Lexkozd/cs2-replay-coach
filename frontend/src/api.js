@@ -1,7 +1,26 @@
 import { browserStore } from './browserEngine/store'
 
+const BACKEND_URL_KEY = 'cs2_replay_coach_backend_url'
 let resolvedMode = null // 'browser' | 'server'
 let modePromise = null
+
+export function getCustomBackendUrl() {
+  try {
+    return (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '')
+  } catch {
+    return ''
+  }
+}
+
+export function setCustomBackendUrl(url) {
+  try {
+    const cleaned = String(url || '').trim().replace(/\/+$/, '')
+    if (cleaned) localStorage.setItem(BACKEND_URL_KEY, cleaned)
+    else localStorage.removeItem(BACKEND_URL_KEY)
+  } catch {
+    // ignore
+  }
+}
 
 function shouldForceBrowserMode() {
   if (import.meta.env.VITE_STANDALONE_BROWSER === 'true') return true
@@ -39,6 +58,11 @@ async function detectMode() {
     })()
   }
   return modePromise
+}
+
+function externalApiBase() {
+  if (!isBrowserMode()) return ''
+  return getCustomBackendUrl()
 }
 
 async function requestJson(url, options = {}) {
@@ -93,7 +117,7 @@ export const api = {
     return requestJson(`/api/profiles/${profileId}`, { method: 'DELETE' })
   },
 
-  // Matches & Analytics
+  // Matches, Replay & Analytics
   getMatches: async (profileId) => {
     const mode = await detectMode()
     if (mode === 'browser') return browserStore.getMatches(profileId)
@@ -104,6 +128,11 @@ export const api = {
     const mode = await detectMode()
     if (mode === 'browser') return browserStore.getMatch(matchId)
     return requestJson(`/api/matches/${matchId}`)
+  },
+  getMatchReplay: async (matchId) => {
+    const mode = await detectMode()
+    if (mode === 'browser') return browserStore.getMatchReplay(matchId)
+    return requestJson(`/api/matches/${matchId}/replay`)
   },
   getMatchInsights: async (matchId, rankTier) => {
     const mode = await detectMode()
@@ -147,6 +176,105 @@ export const api = {
     const mode = await detectMode()
     if (mode === 'browser') return browserStore.deleteMatch(matchId)
     return requestJson(`/api/matches/${matchId}`, { method: 'DELETE' })
+  },
+
+  // Steam Match Auth Sync
+  getSteamMatches: async (profileId) => {
+    const mode = await detectMode()
+    if (mode === 'browser') return browserStore.getSteamMatches(profileId)
+    return requestJson(`/api/steam/matches?profile_id=${encodeURIComponent(profileId)}`)
+  },
+  addSteamMatch: async (payload) => {
+    const mode = await detectMode()
+    if (mode === 'browser') return browserStore.addSteamMatch(payload)
+    return requestJson('/api/steam/matches', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  },
+  deleteSteamMatch: async (steamMatchId) => {
+    const mode = await detectMode()
+    if (mode === 'browser') return browserStore.deleteSteamMatch(steamMatchId)
+    return requestJson(`/api/steam/matches/${steamMatchId}`, { method: 'DELETE' })
+  },
+  syncSteamMatches: async (payload) => {
+    const base = externalApiBase()
+    if (isBrowserMode() && !base) {
+      throw new Error(
+        'Direct Steam API sync requires your local desktop backend (Start-CS2ReplayCoach.bat) because Valve blocks browser CORS requests. Set your Companion Backend URL below or add CSGO-... share codes manually.',
+      )
+    }
+    return requestJson(`${base}/api/steam/sync-matches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  },
+  downloadAndAnalyzeDemo: async (payload) => {
+    const base = externalApiBase()
+    if (isBrowserMode() && !base) {
+      throw new Error(
+        'Downloading remote .dem/.dem.bz2 URLs requires your local desktop backend (Start-CS2ReplayCoach.bat) to bypass CORS. Download the demo in CS2 Watch tab and drag & drop it here.',
+      )
+    }
+    return requestJson(`${base}/api/steam/download-and-analyze`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  },
+
+  // External Stats (Leetify & Steam Lifetime)
+  fetchLeetifyStats: async ({ steam_id, api_key }) => {
+    const base = externalApiBase()
+    if (!isBrowserMode() || base) {
+      return requestJson(`${base}/api/external/leetify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ steam_id, api_key }),
+      })
+    }
+    // Attempt direct browser request to Leetify Public API first
+    if (!steam_id?.trim()) throw new Error('SteamID64 is required to fetch Leetify stats.')
+    if (!api_key?.trim()) throw new Error('A Leetify Public API key is required (leetify.com/app/developer).')
+    try {
+      const headers = { _leetify_key: api_key.trim(), Accept: 'application/json' }
+      const profRes = await fetch(
+        `https://api-public.cs-prod.leetify.com/v3/profile?steam64_id=${encodeURIComponent(steam_id.trim())}`,
+        { headers },
+      )
+      if (!profRes.ok) {
+        if (profRes.status === 401) throw new Error('Leetify API key rejected (401 Unauthorized).')
+        if (profRes.status === 404) throw new Error('No public Leetify profile found for this SteamID64.')
+        throw new Error(`Leetify API returned HTTP ${profRes.status}.`)
+      }
+      const profile = await profRes.json()
+      return {
+        steam64_id: steam_id.trim(),
+        profile,
+        recent_matches: (profile.recent_matches || []).slice(0, 12),
+      }
+    } catch (err) {
+      if (err.message?.includes('Leetify API') || err.message?.includes('No public')) throw err
+      throw new Error(
+        'Leetify blocked the direct browser request (CORS). Run Start-CS2ReplayCoach.bat locally or configure the Companion Backend URL in the Steam Sync tab.',
+      )
+    }
+  },
+
+  fetchSteamLifetimeStats: async ({ steam_id, api_key }) => {
+    const base = externalApiBase()
+    if (isBrowserMode() && !base) {
+      throw new Error(
+        'Steam Web API blocks direct browser requests (CORS). Run Start-CS2ReplayCoach.bat locally or set your Companion Backend URL in the Steam Sync tab.',
+      )
+    }
+    return requestJson(`${base}/api/external/steam-stats`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ steam_id, api_key }),
+    })
   },
 
   // Folder Watcher

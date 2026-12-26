@@ -4,6 +4,7 @@ const UTILITY_WEAPONS = new Set(['hegrenade', 'inferno', 'molotov', 'incgrenade'
 const TRADE_WINDOW_TICKS = 320 // ~5s at 64 tick
 const FLASH_ASSIST_WINDOW_TICKS = 256 // ~4s at 64 tick
 const MIN_FLASH_DURATION = 1.5
+const REPLAY_SAMPLE_INTERVAL = 16 // 4 Hz at 64 tick
 
 function normalizeTeam(value) {
   if (value === 2 || value === '2') return 'T'
@@ -69,6 +70,7 @@ function extractActor(playerHelper, parserPlayers, rawUserId) {
   let steamId = cleanSteamId(playerHelper?.steamId)
   let name = playerHelper?.name || ''
   const team = normalizeTeam(playerHelper?.teamNumber)
+  const pos = playerHelper?.position || null
 
   if (!steamId && typeof rawUserId === 'number' && rawUserId >= 0) {
     const slot = rawUserId & 0xff
@@ -76,7 +78,14 @@ function extractActor(playerHelper, parserPlayers, rawUserId) {
     steamId = cleanSteamId(info?.steamid)
     if (!name && info?.name) name = info.name
   }
-  return { steamId, name, team }
+  return {
+    steamId,
+    name,
+    team,
+    x: pos ? Math.round(pos.x) : 0,
+    y: pos ? Math.round(pos.y) : 0,
+    z: pos ? Math.round(pos.z) : 0,
+  }
 }
 
 export async function parseDemInBrowser(
@@ -111,6 +120,17 @@ export async function parseDemInBrowser(
   const roundEnds = []
   const roundsSeen = new Set()
 
+  // 2D Replay collectors
+  const rawFrames = []
+  const rawRoundStarts = []
+  const rawGrenades = []
+  const rawBombEvents = []
+  const sidIdxMap = new Map()
+  const getSidTempIdx = (sid) => {
+    if (!sidIdxMap.has(sid)) sidIdxMap.set(sid, sidIdxMap.size)
+    return sidIdxMap.get(sid)
+  }
+
   const getIsWarmup = () => Boolean(parser.gameRules?.isWarmup)
   const getRoundIndex = () => {
     const rp = parser.gameRules?.roundsPlayed
@@ -127,6 +147,40 @@ export async function parseDemInBrowser(
       }
     })
   }
+
+  // Sample 4 Hz positions for 2D tactical replay
+  let lastSampledTick = -999
+  parser.on('tickend', () => {
+    if (getIsWarmup()) return
+    const tick = Number(parser.currentTick ?? 0)
+    if (tick - lastSampledTick < REPLAY_SAMPLE_INTERVAL) return
+    lastSampledTick = tick
+    const round = getRoundIndex()
+    const ctrls = parser.playerControllers
+    if (!ctrls?.length) return
+    const p = []
+    for (const ctrl of ctrls) {
+      if (ctrl.isHLTV) continue
+      const sid = cleanSteamId(ctrl.steamId)
+      if (!sid) continue
+      const pos = ctrl.position
+      if (!pos) continue
+      const teamNum = ctrl.teamNumber === 3 ? 3 : ctrl.teamNumber === 2 ? 2 : 0
+      if (!teamNum) continue
+      const yaw = Math.round(Number(ctrl.eyeAngles?.yaw ?? 0))
+      const hp = Math.max(0, Math.min(100, Math.round(Number(ctrl.health ?? 0))))
+      const alive = ctrl.isAlive ? 1 : 0
+      p.push([getSidTempIdx(sid), Math.round(pos.x), Math.round(pos.y), Math.round(pos.z), yaw, hp, teamNum, alive])
+    }
+    if (p.length > 0) {
+      rawFrames.push({ round, t: tick, p })
+    }
+  })
+
+  parser.gameEvents.on('round_start', () => {
+    if (getIsWarmup()) return
+    rawRoundStarts.push({ round: getRoundIndex(), t: Number(parser.currentTick ?? 0) })
+  })
 
   parser.gameEvents.on('player_death', (event) => {
     if (getIsWarmup()) return
@@ -147,8 +201,13 @@ export async function parseDemInBrowser(
       vicTeam: vic.team,
       astId: ast.steamId,
       astName: ast.name,
+      weapon: String(event.weapon || '').replace(/^weapon_/, ''),
       headshot: Boolean(event.headshot),
       assistedflash: Boolean(event.assistedflash),
+      ax: att.x,
+      ay: att.y,
+      vx: vic.x,
+      vy: vic.y,
     })
   })
 
@@ -189,11 +248,48 @@ export async function parseDemInBrowser(
     })
   })
 
+  const recordGrenade = (type, duration) => (event) => {
+    if (getIsWarmup()) return
+    const x = Number(event.x ?? 0)
+    const y = Number(event.y ?? 0)
+    const z = Number(event.z ?? 0)
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return
+    const t = Number(parser.currentTick ?? 0)
+    rawGrenades.push({
+      round: getRoundIndex(),
+      type,
+      t,
+      endT: t + duration,
+      x: Math.round(x),
+      y: Math.round(y),
+      z: Math.round(z),
+    })
+  }
+  parser.gameEvents.on('smokegrenade_detonate', recordGrenade('smoke', 1152))
+  parser.gameEvents.on('inferno_startburn', recordGrenade('molotov', 448))
+  parser.gameEvents.on('flashbang_detonate', recordGrenade('flash', 48))
+  parser.gameEvents.on('hegrenade_detonate', recordGrenade('he', 48))
+
+  const recordBomb = (type) => (event) => {
+    if (getIsWarmup()) return
+    const actor = extractActor(event.player, parser.players, event.userid)
+    rawBombEvents.push({
+      round: getRoundIndex(),
+      type,
+      t: Number(parser.currentTick ?? 0),
+      x: actor.x,
+      y: actor.y,
+    })
+  }
+  parser.gameEvents.on('bomb_planted', recordBomb('planted'))
+  parser.gameEvents.on('bomb_defused', recordBomb('defused'))
+  parser.gameEvents.on('bomb_exploded', recordBomb('exploded'))
+
   parser.gameEvents.on('round_end', (event) => {
     if (getIsWarmup()) return
     const winner = normalizeTeam(event.winner)
     if (winner) {
-      roundEnds.push({ winner, round: getRoundIndex() })
+      roundEnds.push({ winner, round: getRoundIndex(), t: Number(parser.currentTick ?? 0) })
     }
   })
 
@@ -211,7 +307,6 @@ export async function parseDemInBrowser(
 
   const playersMap = new Map()
 
-  // Seed final roster & team assignments from entity state (handles MR12 side swaps cleanly)
   for (const ctrl of parser.playerControllers || []) {
     if (ctrl.isHLTV) continue
     const sid = cleanSteamId(ctrl.steamId)
@@ -221,7 +316,6 @@ export async function parseDemInBrowser(
     if (team === 'CT' || team === 'T') entry.final_team = team
   }
 
-  // Final scores from engine team entities when available
   let finalCtScore = null
   let finalTScore = null
   for (const t of parser.teams || []) {
@@ -431,6 +525,95 @@ export async function parseDemInBrowser(
     return b.kills - a.kills
   })
 
+  // Assemble compact 2D replay payload
+  const finalRoster = playerResults.map((p, idx) => ({
+    idx,
+    steam_id: p.steam_id,
+    name: p.player_name,
+    is_focus: Boolean(p.is_focus_player),
+  }))
+  const finalIdxBySid = new Map(finalRoster.map((r) => [r.steam_id, r.idx]))
+  const tempToFinalIdx = new Map()
+  for (const [sid, tIdx] of sidIdxMap.entries()) {
+    if (finalIdxBySid.has(sid)) tempToFinalIdx.set(tIdx, finalIdxBySid.get(sid))
+  }
+
+  const roundsMap = new Map()
+  const getBucket = (rnd) => {
+    if (!roundsMap.has(rnd)) {
+      roundsMap.set(rnd, {
+        round: rnd + 1,
+        winner: null,
+        startTick: null,
+        endTick: null,
+        frames: [],
+        kills: [],
+        grenades: [],
+        bombEvents: [],
+      })
+    }
+    return roundsMap.get(rnd)
+  }
+
+  for (const rs of rawRoundStarts) {
+    const b = getBucket(rs.round)
+    if (b.startTick === null || rs.t < b.startTick) b.startTick = rs.t
+  }
+  for (const re of roundEnds) {
+    const b = getBucket(re.round)
+    b.winner = re.winner
+    if (b.endTick === null || re.t > b.endTick) b.endTick = re.t
+  }
+  for (const fr of rawFrames) {
+    const mapped = []
+    for (const tuple of fr.p) {
+      const fIdx = tempToFinalIdx.get(tuple[0])
+      if (fIdx === undefined) continue
+      mapped.push([fIdx, tuple[1], tuple[2], tuple[3], tuple[4], tuple[5], tuple[6], tuple[7]])
+    }
+    if (mapped.length > 0) getBucket(fr.round).frames.push({ t: fr.t, p: mapped })
+  }
+  for (const d of deaths) {
+    getBucket(d.round).kills.push({
+      t: d.tick,
+      attIdx: d.attId ? (finalIdxBySid.get(d.attId) ?? -1) : -1,
+      attName: d.attName || '',
+      attTeam: d.attTeam || '',
+      vicIdx: d.vicId ? (finalIdxBySid.get(d.vicId) ?? -1) : -1,
+      vicName: d.vicName || '',
+      vicTeam: d.vicTeam || '',
+      weapon: d.weapon || '',
+      hs: d.headshot,
+      ax: d.ax,
+      ay: d.ay,
+      vx: d.vx,
+      vy: d.vy,
+    })
+  }
+  for (const g of rawGrenades) {
+    getBucket(g.round).grenades.push({ type: g.type, t: g.t, endT: g.endT, x: g.x, y: g.y, z: g.z })
+  }
+  for (const be of rawBombEvents) {
+    getBucket(be.round).bombEvents.push({ type: be.type, t: be.t, x: be.x, y: be.y })
+  }
+
+  const replayRounds = []
+  for (const rnd of [...roundsMap.keys()].sort((a, b) => a - b)) {
+    const b = roundsMap.get(rnd)
+    if (b.frames.length === 0) continue
+    b.frames.sort((a, c) => a.t - c.t)
+    b.kills.sort((a, c) => a.t - c.t)
+    b.grenades.sort((a, c) => a.t - c.t)
+    b.bombEvents.sort((a, c) => a.t - c.t)
+    if (b.startTick === null) b.startTick = b.frames[0].t
+    if (b.endTick === null) b.endTick = b.frames[b.frames.length - 1].t
+    replayRounds.push(b)
+  }
+
+  const replay_2d = replayRounds.length
+    ? { map_name: mapName || 'de_mirage', tickrate: 64, players: finalRoster, rounds: replayRounds }
+    : null
+
   return {
     map_name: mapName || 'de_mirage',
     total_rounds: totalRounds,
@@ -439,5 +622,6 @@ export async function parseDemInBrowser(
     result,
     focus_player_steamid: focusPlayer.steam_id,
     players: playerResults.map((p, idx) => ({ id: idx + 1, ...p })),
+    replay_2d,
   }
 }

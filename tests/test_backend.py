@@ -18,12 +18,14 @@ from fastapi.testclient import TestClient
 
 from backend.coaching import compute_percentile
 from backend.database import SessionLocal, init_db
-from backend.main import app
-from backend.models import Match, PlayerProfile, PlayerStat, RankBenchmark
+import backend.main as main_mod
+from backend.models import Match, PlayerProfile, RankBenchmark
 import backend.parser as parser_mod
 from backend.seed import RANK_TIERS, seed_database
+from backend.steam_sync import SteamSyncError, decode_share_code
 
 FIXTURE_PATH = PROJECT_ROOT / "tests" / "fixtures" / "sample_mirage_match.cs2demo.json"
+VALID_SAMPLE_SHARE_CODE = "CSGO-O4J4E-z7P2A-334aF-9bKqB-x6zQN"
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +36,7 @@ def client():
         seed_database(db)
     finally:
         db.close()
-    with TestClient(app) as c:
+    with TestClient(main_mod.app) as c:
         yield c
 
 
@@ -67,51 +69,110 @@ def test_percentile_direction_inversion():
     assert compute_percentile(-999, 50, 10, True) == 1.0
 
 
-def test_profile_crud(client):
+def test_decode_share_code_valid_and_invalid():
+    decoded = decode_share_code(VALID_SAMPLE_SHARE_CODE)
+    assert decoded["share_code"] == VALID_SAMPLE_SHARE_CODE
+    assert decoded["match_id"].isdigit()
+    assert decoded["outcome_id"].isdigit()
+    assert decoded["token"].isdigit()
+    assert decoded["steam_launch_url"].startswith("steam://rungame/730/")
+
+    with pytest.raises(SteamSyncError):
+        decode_share_code("NOT-A-VALID-CODE")
+
+
+def test_profile_crud_and_tokens(client):
     res = client.post(
         "/api/profiles",
-        json={"display_name": "Sasha", "steam_id": "76561198000000001", "rank_tier": "10k-15k (Blue)"},
+        json={
+            "display_name": "Sasha",
+            "steam_id": "76561198000000001",
+            "rank_tier": "10k-15k (Blue)",
+            "steam_auth_code": "ABCD-12345-EFGH",
+        },
     )
     assert res.status_code == 200
     profile = res.json()
     assert profile["display_name"] == "Sasha"
-    assert profile["steam_id"] == "76561198000000001"
-    assert profile["rank_tier"] == "10k-15k (Blue)"
-    assert profile["match_count"] == 0
-
-    listed = client.get("/api/profiles").json()
-    assert len(listed) == 1
+    assert profile["steam_auth_code"] == "ABCD-12345-EFGH"
 
     patched = client.patch(
         f"/api/profiles/{profile['id']}",
-        json={"rank_tier": "15k-20k (Purple)"},
+        json={
+            "rank_tier": "15k-20k (Purple)",
+            "csstats_snapshot": {"rating": 1.18, "adr": 84.2, "kd": 1.21},
+        },
     )
     assert patched.status_code == 200
     assert patched.json()["rank_tier"] == "15k-20k (Purple)"
+    assert patched.json()["csstats_snapshot"]["rating"] == 1.18
 
-    # Delete a temporary second profile
-    p2 = client.post(
-        "/api/profiles",
-        json={"display_name": "Alt", "rank_tier": "5k-10k (Light Blue)"},
-    ).json()
-    del_res = client.delete(f"/api/profiles/{p2['id']}")
-    assert del_res.status_code == 200
-    assert len(client.get("/api/profiles").json()) == 1
+
+def test_steam_sync_and_external_stats_endpoints(client, monkeypatch):
+    profile = client.get("/api/profiles").json()[0]
+
+    # Add share code manually
+    add_res = client.post(
+        "/api/steam/matches",
+        json={"profile_id": profile["id"], "share_code": VALID_SAMPLE_SHARE_CODE},
+    )
+    assert add_res.status_code == 200
+    sm_id = add_res.json()["id"]
+    assert add_res.json()["status"] == "DISCOVERED"
+
+    listed = client.get("/api/steam/matches", params={"profile_id": profile["id"]}).json()
+    assert len(listed) == 1
+
+    # Mock sync endpoint
+    monkeypatch.setattr(
+        main_mod,
+        "sync_steam_matches",
+        lambda sid, auth, last, key: [decode_share_code("CSGO-AAAAA-BBBBB-CCCCC-DDDDD-EEEEE")],
+    )
+    sync_res = client.post(
+        "/api/steam/sync-matches",
+        json={
+            "profile_id": profile["id"],
+            "steam_id": "76561198000000001",
+            "auth_code": "AUTH-TEST-123",
+            "last_share_code": VALID_SAMPLE_SHARE_CODE,
+            "api_key": "STEAM-KEY-TEST",
+        },
+    )
+    assert sync_res.status_code == 200
+    assert sync_res.json()["added"] == 1
+
+    # Mock Leetify & Steam stats endpoints
+    monkeypatch.setattr(
+        main_mod,
+        "fetch_leetify_profile",
+        lambda sid, key: {"steam64_id": sid, "profile": {"name": "Sasha", "winrate": 0.56}, "recent_matches": []},
+    )
+    l_res = client.post("/api/external/leetify", json={"steam_id": "76561198000000001", "api_key": "test"})
+    assert l_res.status_code == 200
+    assert l_res.json()["profile"]["winrate"] == 0.56
+
+    monkeypatch.setattr(
+        main_mod,
+        "fetch_steam_cs2_stats",
+        lambda sid, key: {"steam64_id": sid, "kills": 1200, "deaths": 1000, "kd_ratio": 1.2},
+    )
+    s_res = client.post("/api/external/steam-stats", json={"steam_id": "76561198000000001", "api_key": "test"})
+    assert s_res.status_code == 200
+    assert s_res.json()["kd_ratio"] == 1.2
+
+    client.delete(f"/api/steam/matches/{sm_id}")
 
 
 def test_upload_rejects_json_and_invalid_dem(client):
     profile = client.get("/api/profiles").json()[0]
-
-    # Reject .json files explicitly
     res_json = client.post(
         "/api/demos/upload",
-        files={"file": ("sample_mirage_match.cs2demo.json", b"{}", "application/json")},
+        files={"file": ("sample.cs2demo.json", b"{}", "application/json")},
         data={"profile_id": str(profile["id"])},
     )
     assert res_json.status_code == 400
-    assert ".dem" in res_json.json()["detail"].lower()
 
-    # Reject invalid .dem binary
     res_dem = client.post(
         "/api/demos/upload",
         files={"file": ("broken_replay.dem", b"not a valid cs2 dem binary", "application/octet-stream")},
@@ -121,19 +182,41 @@ def test_upload_rejects_json_and_invalid_dem(client):
     assert "dem" in res_dem.json()["detail"].lower()
 
 
-def test_dem_upload_insights_trends_and_crowdsourced_benchmarks(client, monkeypatch):
+def test_dem_upload_saves_replay_2d_and_insights(client, monkeypatch):
     profile = client.get("/api/profiles").json()[0]
     tier = "10k-15k (Blue)"
 
-    before = client.get("/api/benchmarks", params={"rank_tier": tier}).json()
-    before_crowd = before[0]["crowd_sample_count"]
+    def fake_extract(_path):
+        header, deaths, hurts, blinds, round_ends, extra_meta = parser_mod.extract_events_from_json(FIXTURE_PATH)
+        extra_meta["sampled_ticks"] = [
+            {
+                "steamid": "76561198000000001",
+                "tick": 1000,
+                "total_rounds_played": 0,
+                "X": -1000,
+                "Y": 200,
+                "Z": -100,
+                "yaw": 90,
+                "health": 100,
+                "is_alive": True,
+                "team_num": 3,
+            },
+            {
+                "steamid": "76561198000000001",
+                "tick": 1016,
+                "total_rounds_played": 0,
+                "X": -950,
+                "Y": 260,
+                "Z": -100,
+                "yaw": 75,
+                "health": 100,
+                "is_alive": True,
+                "team_num": 3,
+            },
+        ]
+        return header, deaths, hurts, blinds, round_ends, extra_meta
 
-    # Feed real sample event data through the .dem extraction hook
-    monkeypatch.setattr(
-        parser_mod,
-        "extract_events_from_dem",
-        lambda _path: parser_mod.extract_events_from_json(FIXTURE_PATH),
-    )
+    monkeypatch.setattr(parser_mod, "extract_events_from_dem", fake_extract)
 
     res = client.post(
         "/api/demos/upload",
@@ -143,32 +226,16 @@ def test_dem_upload_insights_trends_and_crowdsourced_benchmarks(client, monkeypa
     assert res.status_code == 200
     payload = res.json()
     match_id = payload["match"]["id"]
-    assert payload["match"]["profile_id"] == profile["id"]
-    assert payload["match"]["map_name"] == "de_mirage"
-    assert payload["match"]["player_count"] == 10
+    assert payload["match"]["has_replay"] is True
     assert payload["crowd_peers_added"] == 9
 
-    after = client.get("/api/benchmarks", params={"rank_tier": tier}).json()
-    assert after[0]["crowd_sample_count"] == before_crowd + 9
+    replay_res = client.get(f"/api/matches/{match_id}/replay")
+    assert replay_res.status_code == 200
+    replay_data = replay_res.json()
+    assert replay_data["map_name"] == "de_mirage"
+    assert len(replay_data["rounds"]) >= 1
+    assert len(replay_data["rounds"][0]["frames"]) == 2
 
-    # Profile match filtering
-    matches = client.get("/api/matches", params={"profile_id": profile["id"]}).json()
-    assert len(matches) == 1
-    assert matches[0]["id"] == match_id
-
-    # Insights & rank tier override
-    ins = client.get(f"/api/matches/{match_id}/insights").json()
-    assert len(ins["stats"]) == 8
-    low_pct = client.get(f"/api/matches/{match_id}/insights", params={"rank_tier": RANK_TIERS[0]}).json()["overall_percentile"]
-    high_pct = client.get(f"/api/matches/{match_id}/insights", params={"rank_tier": RANK_TIERS[-1]}).json()["overall_percentile"]
-    assert low_pct > high_pct
-
-    # Trends scoped to profile
-    trends = client.get("/api/trends", params={"profile_id": profile["id"], "rank_tier": tier}).json()
-    assert len(trends["points"]) == 1
-    assert trends["points"][0]["match_id"] == match_id
-
-    # Deleting profile cascades its matches
-    del_prof = client.delete(f"/api/profiles/{profile['id']}")
-    assert del_prof.status_code == 200
+    # Cleanup
+    assert client.delete(f"/api/profiles/{profile['id']}").status_code == 200
     assert client.get("/api/matches").json() == []

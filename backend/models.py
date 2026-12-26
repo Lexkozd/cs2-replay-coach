@@ -7,7 +7,9 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import relationship
@@ -26,11 +28,24 @@ class PlayerProfile(Base):
     display_name = Column(String, nullable=False)
     steam_id = Column(String, nullable=True)
     rank_tier = Column(String, nullable=False)
+
+    # Steam & external stats integration fields (optional)
+    steam_auth_code = Column(String, nullable=True)
+    last_share_code = Column(String, nullable=True)
+    steam_api_key = Column(String, nullable=True)
+    leetify_api_key = Column(String, nullable=True)
+    csstats_snapshot_json = Column(Text, nullable=True)
+
     created_at = Column(DateTime, nullable=False, default=_utcnow)
     updated_at = Column(DateTime, nullable=False, default=_utcnow, onupdate=_utcnow)
 
     matches = relationship(
         "Match",
+        back_populates="profile",
+        cascade="all, delete-orphan",
+    )
+    steam_matches = relationship(
+        "SteamMatch",
         back_populates="profile",
         cascade="all, delete-orphan",
     )
@@ -65,6 +80,47 @@ class Match(Base):
         cascade="all, delete-orphan",
         lazy="selectin",
     )
+    replay = relationship(
+        "MatchReplay",
+        back_populates="match",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+
+
+class MatchReplay(Base):
+    __tablename__ = "match_replays"
+
+    match_id = Column(
+        Integer,
+        ForeignKey("matches.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    replay_gzip = Column(LargeBinary, nullable=False)
+
+    match = relationship("Match", back_populates="replay")
+
+
+class SteamMatch(Base):
+    __tablename__ = "steam_matches"
+
+    id = Column(Integer, primary_key=True, index=True)
+    profile_id = Column(
+        Integer,
+        ForeignKey("player_profiles.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    share_code = Column(String, nullable=False)
+    match_id_decoded = Column(String, nullable=True)
+    outcome_id_decoded = Column(String, nullable=True)
+    token_decoded = Column(String, nullable=True)
+    status = Column(String, nullable=False, default="DISCOVERED")  # DISCOVERED | ANALYZED
+    demo_url = Column(String, nullable=True)
+    linked_match_id = Column(Integer, nullable=True)
+    discovered_at = Column(DateTime, nullable=False, default=_utcnow)
+
+    profile = relationship("PlayerProfile", back_populates="steam_matches")
 
 
 class PlayerStat(Base):

@@ -1,6 +1,8 @@
 import { createInitialBenchmarks, RANK_TIERS, STAT_KEYS } from './benchmarks'
 import { buildMatchInsights, getFocusPlayer } from './coaching'
 import { parseDemInBrowser } from './demParser'
+import { deleteReplay, deleteReplays, getReplay, saveReplay } from './replayDb'
+import { decodeShareCode } from './shareCode'
 
 const STORAGE_KEY = 'cs2_replay_coach_browser_v1'
 
@@ -8,8 +10,10 @@ function defaultState() {
   return {
     nextProfileId: 1,
     nextMatchId: 1,
+    nextSteamMatchId: 1,
     profiles: [],
     matches: [],
+    steamMatches: [],
     benchmarks: createInitialBenchmarks(),
   }
 }
@@ -23,8 +27,10 @@ function loadState() {
     return {
       nextProfileId: parsed.nextProfileId || 1,
       nextMatchId: parsed.nextMatchId || 1,
+      nextSteamMatchId: parsed.nextSteamMatchId || 1,
       profiles: Array.isArray(parsed.profiles) ? parsed.profiles : [],
       matches: Array.isArray(parsed.matches) ? parsed.matches : [],
+      steamMatches: Array.isArray(parsed.steamMatches) ? parsed.steamMatches : [],
       benchmarks: parsed.benchmarks || createInitialBenchmarks(),
     }
   } catch {
@@ -38,7 +44,15 @@ function saveState(state) {
 
 function serializeProfile(state, profile) {
   const matchCount = state.matches.filter((m) => m.profile_id === profile.id).length
-  return { ...profile, match_count: matchCount }
+  return {
+    steam_auth_code: '',
+    last_share_code: '',
+    steam_api_key: '',
+    leetify_api_key: '',
+    csstats_snapshot: null,
+    ...profile,
+    match_count: matchCount,
+  }
 }
 
 function serializeMatchSummary(state, match) {
@@ -60,6 +74,7 @@ function serializeMatchSummary(state, match) {
     focus_player_name: focus?.player_name || 'Unknown',
     focus_player_steamid: match.focus_player_steamid,
     player_count: match.players.length,
+    has_replay: Boolean(match.has_replay),
     kills: focus?.kills || 0,
     deaths: focus?.deaths || 0,
     assists: focus?.assists || 0,
@@ -122,7 +137,15 @@ export const browserStore = {
     return state.profiles.map((p) => serializeProfile(state, p))
   },
 
-  async createProfile({ display_name, steam_id = '', rank_tier = '10k-15k (Blue)' }) {
+  async createProfile({
+    display_name,
+    steam_id = '',
+    rank_tier = '10k-15k (Blue)',
+    steam_auth_code = '',
+    last_share_code = '',
+    steam_api_key = '',
+    leetify_api_key = '',
+  }) {
     const cleaned = String(display_name || '').trim()
     if (!cleaned) throw new Error('In-game CS2 display name is required.')
     if (!RANK_TIERS.includes(rank_tier)) throw new Error('Invalid rank tier.')
@@ -133,6 +156,11 @@ export const browserStore = {
       display_name: cleaned,
       steam_id: String(steam_id || '').trim(),
       rank_tier,
+      steam_auth_code: String(steam_auth_code || '').trim(),
+      last_share_code: String(last_share_code || '').trim(),
+      steam_api_key: String(steam_api_key || '').trim(),
+      leetify_api_key: String(leetify_api_key || '').trim(),
+      csstats_snapshot: null,
       created_at: now,
       updated_at: now,
     }
@@ -141,20 +169,25 @@ export const browserStore = {
     return serializeProfile(state, profile)
   },
 
-  async updateProfile(profileId, { display_name, steam_id, rank_tier }) {
+  async updateProfile(profileId, updates) {
     const state = loadState()
     const profile = state.profiles.find((p) => p.id === Number(profileId))
     if (!profile) throw new Error('Profile not found.')
-    if (display_name !== undefined) {
-      const cleaned = String(display_name).trim()
+    if (updates.display_name !== undefined) {
+      const cleaned = String(updates.display_name).trim()
       if (!cleaned) throw new Error('In-game CS2 display name cannot be empty.')
       profile.display_name = cleaned
     }
-    if (steam_id !== undefined) profile.steam_id = String(steam_id).trim()
-    if (rank_tier !== undefined) {
-      if (!RANK_TIERS.includes(rank_tier)) throw new Error('Invalid rank tier.')
-      profile.rank_tier = rank_tier
+    if (updates.steam_id !== undefined) profile.steam_id = String(updates.steam_id).trim()
+    if (updates.rank_tier !== undefined) {
+      if (!RANK_TIERS.includes(updates.rank_tier)) throw new Error('Invalid rank tier.')
+      profile.rank_tier = updates.rank_tier
     }
+    if (updates.steam_auth_code !== undefined) profile.steam_auth_code = String(updates.steam_auth_code).trim()
+    if (updates.last_share_code !== undefined) profile.last_share_code = String(updates.last_share_code).trim()
+    if (updates.steam_api_key !== undefined) profile.steam_api_key = String(updates.steam_api_key).trim()
+    if (updates.leetify_api_key !== undefined) profile.leetify_api_key = String(updates.leetify_api_key).trim()
+    if (updates.csstats_snapshot !== undefined) profile.csstats_snapshot = updates.csstats_snapshot
     profile.updated_at = new Date().toISOString()
     saveState(state)
     return serializeProfile(state, profile)
@@ -163,9 +196,12 @@ export const browserStore = {
   async deleteProfile(profileId) {
     const state = loadState()
     const id = Number(profileId)
+    const removedMatchIds = state.matches.filter((m) => m.profile_id === id).map((m) => m.id)
     state.profiles = state.profiles.filter((p) => p.id !== id)
     state.matches = state.matches.filter((m) => m.profile_id !== id)
+    state.steamMatches = state.steamMatches.filter((sm) => sm.profile_id !== id)
     saveState(state)
+    await deleteReplays(removedMatchIds)
     return { deleted: id }
   },
 
@@ -187,6 +223,14 @@ export const browserStore = {
       ...serializeMatchSummary(state, match),
       players: match.players,
     }
+  },
+
+  async getMatchReplay(matchId) {
+    const data = await getReplay(matchId)
+    if (!data) {
+      throw new Error('No 2D replay telemetry saved for this match. Re-upload the .dem file to generate it.')
+    }
+    return data
   },
 
   async getMatchInsights(matchId, rankTier) {
@@ -265,8 +309,14 @@ export const browserStore = {
     })
 
     const now = new Date().toISOString()
+    const matchId = state.nextMatchId++
+    const hasReplay = Boolean(parsed.replay_2d)
+    if (hasReplay) {
+      await saveReplay(matchId, parsed.replay_2d)
+    }
+
     const match = {
-      id: state.nextMatchId++,
+      id: matchId,
       profile_id: profile.id,
       filename: file.name,
       map_name: parsed.map_name,
@@ -277,6 +327,7 @@ export const browserStore = {
       result: parsed.result,
       total_rounds: parsed.total_rounds,
       source: 'browser_wasm',
+      has_replay: hasReplay,
       focus_player_steamid: parsed.focus_player_steamid,
       players: parsed.players,
       created_at: now,
@@ -299,6 +350,57 @@ export const browserStore = {
     const id = Number(matchId)
     state.matches = state.matches.filter((m) => m.id !== id)
     saveState(state)
+    await deleteReplay(id)
+    return { deleted: id }
+  },
+
+  // Steam Share Code tracking (local decoding in browser mode)
+  async getSteamMatches(profileId) {
+    const state = loadState()
+    return state.steamMatches
+      .filter((sm) => sm.profile_id === Number(profileId))
+      .sort((a, b) => new Date(b.discovered_at) - new Date(a.discovered_at) || b.id - a.id)
+  },
+
+  async addSteamMatch({ profile_id, share_code, demo_url = '' }) {
+    const decoded = decodeShareCode(share_code)
+    const state = loadState()
+    const profile = state.profiles.find((p) => p.id === Number(profile_id))
+    if (!profile) throw new Error('Profile not found.')
+
+    const existing = state.steamMatches.find(
+      (sm) => sm.profile_id === profile.id && sm.share_code === decoded.share_code,
+    )
+    if (existing) {
+      if (demo_url.trim()) existing.demo_url = demo_url.trim()
+      saveState(state)
+      return existing
+    }
+
+    const record = {
+      id: state.nextSteamMatchId++,
+      profile_id: profile.id,
+      share_code: decoded.share_code,
+      match_id_decoded: decoded.match_id,
+      outcome_id_decoded: decoded.outcome_id,
+      token_decoded: decoded.token,
+      steam_launch_url: decoded.steam_launch_url,
+      status: 'DISCOVERED',
+      demo_url: demo_url.trim(),
+      linked_match_id: null,
+      discovered_at: new Date().toISOString(),
+    }
+    state.steamMatches.push(record)
+    profile.last_share_code = decoded.share_code
+    saveState(state)
+    return record
+  },
+
+  async deleteSteamMatch(steamMatchId) {
+    const state = loadState()
+    const id = Number(steamMatchId)
+    state.steamMatches = state.steamMatches.filter((sm) => sm.id !== id)
+    saveState(state)
     return { deleted: id }
   },
 
@@ -315,10 +417,10 @@ export const browserStore = {
   },
 
   async configureWatcher() {
-    throw new Error('Folder Auto-Watcher requires the local desktop launcher (Start-CS2ReplayCoach.bat). Use Drag & Drop .dem here in browser mode.')
+    throw new Error('Folder Auto-Watcher requires the local desktop launcher (Start-CS2ReplayCoach.bat).')
   },
 
   async scanWatcher() {
-    throw new Error('Folder Auto-Watcher requires the local desktop launcher (Start-CS2ReplayCoach.bat). Use Drag & Drop .dem here in browser mode.')
+    throw new Error('Folder Auto-Watcher requires the local desktop launcher (Start-CS2ReplayCoach.bat).')
   },
 }

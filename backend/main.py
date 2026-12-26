@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import gzip
+import json
 from pathlib import Path
 import shutil
 import sys
@@ -15,7 +17,12 @@ from sqlalchemy.orm import Session
 
 from backend.coaching import build_match_insights, get_focus_player
 from backend.database import SessionLocal, get_db, init_db
-from backend.models import Match, PlayerProfile, PlayerStat, RankBenchmark
+from backend.external_stats import (
+    ExternalStatsError,
+    fetch_leetify_profile,
+    fetch_steam_cs2_stats,
+)
+from backend.models import Match, MatchReplay, PlayerProfile, PlayerStat, RankBenchmark, SteamMatch
 from backend.parser import (
     DEMOPARSER2_AVAILABLE,
     DemoParseError,
@@ -23,6 +30,12 @@ from backend.parser import (
     update_crowdsourced_benchmarks,
 )
 from backend.seed import RANK_TIERS, STAT_KEYS, seed_database
+from backend.steam_sync import (
+    SteamSyncError,
+    decode_share_code,
+    download_demo_from_url,
+    sync_steam_matches,
+)
 from backend.watcher import watcher
 
 
@@ -37,13 +50,14 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="CS2 Replay Coach API", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="CS2 Replay Coach API", version="1.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "https://lexkozd.github.io",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -55,12 +69,21 @@ class ProfileCreatePayload(BaseModel):
     display_name: str
     steam_id: str = ""
     rank_tier: str = "10k-15k (Blue)"
+    steam_auth_code: str = ""
+    last_share_code: str = ""
+    steam_api_key: str = ""
+    leetify_api_key: str = ""
 
 
 class ProfileUpdatePayload(BaseModel):
     display_name: str | None = None
     steam_id: str | None = None
     rank_tier: str | None = None
+    steam_auth_code: str | None = None
+    last_share_code: str | None = None
+    steam_api_key: str | None = None
+    leetify_api_key: str | None = None
+    csstats_snapshot: dict[str, Any] | None = None
 
 
 class WatcherConfigPayload(BaseModel):
@@ -74,6 +97,47 @@ class WatcherScanPayload(BaseModel):
     profile_id: int | None = None
 
 
+class SteamMatchCreatePayload(BaseModel):
+    profile_id: int
+    share_code: str
+    demo_url: str = ""
+
+
+class SteamSyncPayload(BaseModel):
+    profile_id: int
+    steam_id: str = ""
+    auth_code: str = ""
+    last_share_code: str = ""
+    api_key: str = ""
+
+
+class SteamDownloadAnalyzePayload(BaseModel):
+    profile_id: int
+    demo_url: str
+    rank_tier: str = ""
+    steam_match_id: int | None = None
+
+
+class ExternalLeetifyPayload(BaseModel):
+    steam_id: str
+    api_key: str
+
+
+class ExternalSteamStatsPayload(BaseModel):
+    steam_id: str
+    api_key: str
+
+
+def _parse_csstats_json(raw: str | None) -> dict[str, Any] | None:
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        return None
+
+
 def _serialize_profile(db: Session, profile: PlayerProfile) -> dict[str, Any]:
     match_count = db.query(Match).filter(Match.profile_id == profile.id).count()
     return {
@@ -81,6 +145,11 @@ def _serialize_profile(db: Session, profile: PlayerProfile) -> dict[str, Any]:
         "display_name": profile.display_name,
         "steam_id": profile.steam_id or "",
         "rank_tier": profile.rank_tier,
+        "steam_auth_code": profile.steam_auth_code or "",
+        "last_share_code": profile.last_share_code or "",
+        "steam_api_key": profile.steam_api_key or "",
+        "leetify_api_key": profile.leetify_api_key or "",
+        "csstats_snapshot": _parse_csstats_json(profile.csstats_snapshot_json),
         "match_count": match_count,
         "created_at": profile.created_at.isoformat() if profile.created_at else None,
         "updated_at": profile.updated_at.isoformat() if profile.updated_at else None,
@@ -118,6 +187,7 @@ def _serialize_player(p: PlayerStat) -> dict[str, Any]:
 def _serialize_match_summary(db: Session, match: Match) -> dict[str, Any]:
     focus = get_focus_player(match)
     insights = build_match_insights(db, match)
+    has_replay = db.query(MatchReplay.match_id).filter(MatchReplay.match_id == match.id).first() is not None
     return {
         "id": match.id,
         "profile_id": match.profile_id,
@@ -133,6 +203,7 @@ def _serialize_match_summary(db: Session, match: Match) -> dict[str, Any]:
         "focus_player_name": focus.player_name if focus else "Unknown",
         "focus_player_steamid": match.focus_player_steamid,
         "player_count": len(match.player_stats),
+        "has_replay": has_replay,
         "kills": focus.kills if focus else 0,
         "deaths": focus.deaths if focus else 0,
         "assists": focus.assists if focus else 0,
@@ -144,11 +215,74 @@ def _serialize_match_summary(db: Session, match: Match) -> dict[str, Any]:
     }
 
 
+def _serialize_steam_match(sm: SteamMatch) -> dict[str, Any]:
+    launch_url = ""
+    try:
+        launch_url = decode_share_code(sm.share_code)["steam_launch_url"]
+    except SteamSyncError:
+        pass
+    return {
+        "id": sm.id,
+        "profile_id": sm.profile_id,
+        "share_code": sm.share_code,
+        "match_id_decoded": sm.match_id_decoded or "",
+        "outcome_id_decoded": sm.outcome_id_decoded or "",
+        "token_decoded": sm.token_decoded or "",
+        "status": sm.status,
+        "demo_url": sm.demo_url or "",
+        "linked_match_id": sm.linked_match_id,
+        "steam_launch_url": launch_url,
+        "discovered_at": sm.discovered_at.isoformat() if sm.discovered_at else None,
+    }
+
+
+def _save_parsed_match(
+    db: Session,
+    profile: PlayerProfile,
+    filename: str,
+    target_tier: str,
+    parsed: dict[str, Any],
+    source: str,
+) -> tuple[Match, int]:
+    now = datetime.now(timezone.utc)
+    match = Match(
+        profile_id=profile.id,
+        filename=filename,
+        map_name=parsed["map_name"],
+        played_at=now,
+        rank_tier=target_tier,
+        score_team=parsed["score_team"],
+        score_enemy=parsed["score_enemy"],
+        result=parsed["result"],
+        total_rounds=parsed["total_rounds"],
+        source=source,
+        focus_player_steamid=parsed["focus_player_steamid"],
+        created_at=now,
+    )
+    db.add(match)
+    db.flush()
+
+    stat_rows = [PlayerStat(match_id=match.id, **p) for p in parsed["players"]]
+    db.add_all(stat_rows)
+
+    replay_2d = parsed.get("replay_2d")
+    if replay_2d:
+        compressed = gzip.compress(json.dumps(replay_2d, separators=(",", ":")).encode("utf-8"))
+        db.add(MatchReplay(match_id=match.id, replay_gzip=compressed))
+
+    db.commit()
+    db.refresh(match)
+
+    peers_added = update_crowdsourced_benchmarks(db, target_tier, stat_rows)
+    return match, peers_added
+
+
 @app.get("/api/health")
 def health_check():
     return {
         "status": "ok",
         "demoparser2_available": DEMOPARSER2_AVAILABLE,
+        "parser_engine": "node-demoparser2",
         "rank_tiers": RANK_TIERS,
     }
 
@@ -174,6 +308,10 @@ def create_profile(payload: ProfileCreatePayload, db: Session = Depends(get_db))
         display_name=display_name,
         steam_id=payload.steam_id.strip() or None,
         rank_tier=payload.rank_tier,
+        steam_auth_code=payload.steam_auth_code.strip() or None,
+        last_share_code=payload.last_share_code.strip() or None,
+        steam_api_key=payload.steam_api_key.strip() or None,
+        leetify_api_key=payload.leetify_api_key.strip() or None,
         created_at=now,
         updated_at=now,
     )
@@ -200,6 +338,16 @@ def update_profile(profile_id: int, payload: ProfileUpdatePayload, db: Session =
         if payload.rank_tier not in RANK_TIERS:
             raise HTTPException(status_code=400, detail=f"Invalid rank tier. Choose from: {RANK_TIERS}")
         profile.rank_tier = payload.rank_tier
+    if payload.steam_auth_code is not None:
+        profile.steam_auth_code = payload.steam_auth_code.strip() or None
+    if payload.last_share_code is not None:
+        profile.last_share_code = payload.last_share_code.strip() or None
+    if payload.steam_api_key is not None:
+        profile.steam_api_key = payload.steam_api_key.strip() or None
+    if payload.leetify_api_key is not None:
+        profile.leetify_api_key = payload.leetify_api_key.strip() or None
+    if payload.csstats_snapshot is not None:
+        profile.csstats_snapshot_json = json.dumps(payload.csstats_snapshot)
 
     profile.updated_at = datetime.now(timezone.utc)
     db.commit()
@@ -217,7 +365,7 @@ def delete_profile(profile_id: int, db: Session = Depends(get_db)):
     return {"deleted": profile_id}
 
 
-# ---------- Matches & Insights ----------
+# ---------- Matches, Insights & 2D Replay ----------
 
 @app.get("/api/matches")
 def list_matches(
@@ -245,6 +393,20 @@ def get_match(match_id: int, db: Session = Depends(get_db)):
         **summary,
         "players": [_serialize_player(p) for p in sorted_players],
     }
+
+
+@app.get("/api/matches/{match_id}/replay")
+def get_match_replay(match_id: int, db: Session = Depends(get_db)):
+    replay = db.query(MatchReplay).filter(MatchReplay.match_id == match_id).first()
+    if not replay:
+        raise HTTPException(
+            status_code=404,
+            detail="No 2D replay telemetry saved for this match. Re-upload the .dem file to generate it.",
+        )
+    try:
+        return json.loads(gzip.decompress(replay.replay_gzip).decode("utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Failed to read replay payload: {exc}") from exc
 
 
 @app.get("/api/matches/{match_id}/insights")
@@ -389,30 +551,7 @@ async def upload_demo(
         if temp_path and temp_path.exists():
             temp_path.unlink(missing_ok=True)
 
-    now = datetime.now(timezone.utc)
-    match = Match(
-        profile_id=profile.id,
-        filename=filename,
-        map_name=parsed["map_name"],
-        played_at=now,
-        rank_tier=target_tier,
-        score_team=parsed["score_team"],
-        score_enemy=parsed["score_enemy"],
-        result=parsed["result"],
-        total_rounds=parsed["total_rounds"],
-        source=source,
-        focus_player_steamid=parsed["focus_player_steamid"],
-        created_at=now,
-    )
-    db.add(match)
-    db.flush()
-
-    stat_rows = [PlayerStat(match_id=match.id, **p) for p in parsed["players"]]
-    db.add_all(stat_rows)
-    db.commit()
-    db.refresh(match)
-
-    peers_added = update_crowdsourced_benchmarks(db, target_tier, stat_rows)
+    match, peers_added = _save_parsed_match(db, profile, filename, target_tier, parsed, source)
     insights = build_match_insights(db, match)
 
     return {
@@ -430,6 +569,189 @@ def delete_match(match_id: int, db: Session = Depends(get_db)):
     db.delete(match)
     db.commit()
     return {"deleted": match_id}
+
+
+# ---------- Steam Match Auth Sync ----------
+
+@app.get("/api/steam/matches")
+def list_steam_matches(
+    profile_id: int = Query(...),
+    db: Session = Depends(get_db),
+):
+    rows = (
+        db.query(SteamMatch)
+        .filter(SteamMatch.profile_id == profile_id)
+        .order_by(SteamMatch.discovered_at.desc(), SteamMatch.id.desc())
+        .all()
+    )
+    return [_serialize_steam_match(r) for r in rows]
+
+
+@app.post("/api/steam/matches")
+def add_steam_match(payload: SteamMatchCreatePayload, db: Session = Depends(get_db)):
+    profile = db.query(PlayerProfile).filter(PlayerProfile.id == payload.profile_id).first()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Player profile not found.")
+    try:
+        decoded = decode_share_code(payload.share_code)
+    except SteamSyncError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    existing = (
+        db.query(SteamMatch)
+        .filter(
+            SteamMatch.profile_id == profile.id,
+            SteamMatch.share_code == decoded["share_code"],
+        )
+        .first()
+    )
+    if existing:
+        if payload.demo_url.strip():
+            existing.demo_url = payload.demo_url.strip()
+            db.commit()
+            db.refresh(existing)
+        return _serialize_steam_match(existing)
+
+    sm = SteamMatch(
+        profile_id=profile.id,
+        share_code=decoded["share_code"],
+        match_id_decoded=decoded["match_id"],
+        outcome_id_decoded=decoded["outcome_id"],
+        token_decoded=decoded["token"],
+        demo_url=payload.demo_url.strip() or None,
+        status="DISCOVERED",
+    )
+    db.add(sm)
+    profile.last_share_code = decoded["share_code"]
+    db.commit()
+    db.refresh(sm)
+    return _serialize_steam_match(sm)
+
+
+@app.post("/api/steam/sync-matches")
+def sync_steam_matches_endpoint(payload: SteamSyncPayload, db: Session = Depends(get_db)):
+    profile = db.query(PlayerProfile).filter(PlayerProfile.id == payload.profile_id).first()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Player profile not found.")
+
+    steam_id = payload.steam_id.strip() or (profile.steam_id or "")
+    auth_code = payload.auth_code.strip() or (profile.steam_auth_code or "")
+    last_code = payload.last_share_code.strip() or (profile.last_share_code or "")
+    api_key = payload.api_key.strip() or (profile.steam_api_key or "")
+
+    try:
+        discovered = sync_steam_matches(steam_id, auth_code, last_code, api_key)
+    except SteamSyncError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    existing_codes = {
+        r[0]
+        for r in db.query(SteamMatch.share_code)
+        .filter(SteamMatch.profile_id == profile.id)
+        .all()
+    }
+
+    added = 0
+    for item in discovered:
+        if item["share_code"] in existing_codes:
+            continue
+        db.add(
+            SteamMatch(
+                profile_id=profile.id,
+                share_code=item["share_code"],
+                match_id_decoded=item["match_id"],
+                outcome_id_decoded=item["outcome_id"],
+                token_decoded=item["token"],
+                status="DISCOVERED",
+            )
+        )
+        added += 1
+
+    # Persist credentials & newest known code
+    profile.steam_id = steam_id or profile.steam_id
+    profile.steam_auth_code = auth_code or profile.steam_auth_code
+    profile.steam_api_key = api_key or profile.steam_api_key
+    profile.last_share_code = discovered[-1]["share_code"] if discovered else last_code
+    db.commit()
+
+    all_rows = (
+        db.query(SteamMatch)
+        .filter(SteamMatch.profile_id == profile.id)
+        .order_by(SteamMatch.discovered_at.desc(), SteamMatch.id.desc())
+        .all()
+    )
+    return {
+        "added": added,
+        "matches": [_serialize_steam_match(r) for r in all_rows],
+    }
+
+
+@app.post("/api/steam/download-and-analyze")
+def download_and_analyze_demo(payload: SteamDownloadAnalyzePayload, db: Session = Depends(get_db)):
+    profile = db.query(PlayerProfile).filter(PlayerProfile.id == payload.profile_id).first()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Player profile not found.")
+
+    target_tier = payload.rank_tier.strip() or profile.rank_tier
+    if target_tier not in RANK_TIERS:
+        raise HTTPException(status_code=400, detail=f"Invalid rank tier. Choose from: {RANK_TIERS}")
+
+    tmp_dir = Path(tempfile.mkdtemp(prefix="cs2_dem_dl_"))
+    try:
+        dem_path = download_demo_from_url(payload.demo_url, tmp_dir)
+        parsed, source = parse_replay_file(
+            dem_path,
+            focus_player_query=profile.steam_id or profile.display_name,
+            secondary_query=profile.display_name,
+        )
+        match, peers_added = _save_parsed_match(db, profile, dem_path.name, target_tier, parsed, source)
+    except (SteamSyncError, DemoParseError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    if payload.steam_match_id is not None:
+        sm = db.query(SteamMatch).filter(SteamMatch.id == payload.steam_match_id).first()
+        if sm:
+            sm.status = "ANALYZED"
+            sm.linked_match_id = match.id
+            sm.demo_url = payload.demo_url.strip()
+            db.commit()
+
+    insights = build_match_insights(db, match)
+    return {
+        "match": _serialize_match_summary(db, match),
+        "insights": insights,
+        "crowd_peers_added": peers_added,
+    }
+
+
+@app.delete("/api/steam/matches/{steam_match_id}")
+def delete_steam_match(steam_match_id: int, db: Session = Depends(get_db)):
+    sm = db.query(SteamMatch).filter(SteamMatch.id == steam_match_id).first()
+    if not sm:
+        raise HTTPException(status_code=404, detail="Steam match record not found.")
+    db.delete(sm)
+    db.commit()
+    return {"deleted": steam_match_id}
+
+
+# ---------- External Stats (Leetify & Steam) ----------
+
+@app.post("/api/external/leetify")
+def external_leetify(payload: ExternalLeetifyPayload):
+    try:
+        return fetch_leetify_profile(payload.steam_id, payload.api_key)
+    except ExternalStatsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/external/steam-stats")
+def external_steam_stats(payload: ExternalSteamStatsPayload):
+    try:
+        return fetch_steam_cs2_stats(payload.steam_id, payload.api_key)
+    except ExternalStatsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # ---------- Watcher ----------

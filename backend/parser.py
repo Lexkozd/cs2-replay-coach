@@ -185,6 +185,15 @@ def extract_events_from_dem(
     extra_meta = {
         "player_info": _to_records(payload.get("player_info")),
         "final_ticks": _to_records(payload.get("final_ticks")),
+        "sampled_ticks": _to_records(payload.get("sampled_ticks")),
+        "round_start": _to_records(payload.get("round_start")),
+        "smokes": _to_records(payload.get("smokes")),
+        "infernos": _to_records(payload.get("infernos")),
+        "flashes": _to_records(payload.get("flashes")),
+        "hes": _to_records(payload.get("hes")),
+        "bomb_planted": _to_records(payload.get("bomb_planted")),
+        "bomb_defused": _to_records(payload.get("bomb_defused")),
+        "bomb_exploded": _to_records(payload.get("bomb_exploded")),
     }
 
     if not deaths and not hurts:
@@ -212,6 +221,15 @@ def extract_events_from_json(
     extra_meta = {
         "player_info": _to_records(payload.get("player_info")),
         "final_ticks": _to_records(payload.get("final_ticks")),
+        "sampled_ticks": _to_records(payload.get("sampled_ticks")),
+        "round_start": _to_records(payload.get("round_start")),
+        "smokes": _to_records(payload.get("smokes")),
+        "infernos": _to_records(payload.get("infernos")),
+        "flashes": _to_records(payload.get("flashes")),
+        "hes": _to_records(payload.get("hes")),
+        "bomb_planted": _to_records(payload.get("bomb_planted")),
+        "bomb_defused": _to_records(payload.get("bomb_defused")),
+        "bomb_exploded": _to_records(payload.get("bomb_exploded")),
     }
 
     if not deaths and not hurts:
@@ -564,6 +582,189 @@ def aggregate_match_stats(
     }
 
 
+def _build_replay_2d(
+    map_name: str,
+    players_list: list[dict],
+    deaths: list[dict],
+    round_ends: list[dict],
+    extra_meta: dict,
+) -> dict | None:
+    sampled_ticks = _to_records(extra_meta.get("sampled_ticks"))
+    if not sampled_ticks:
+        return None
+
+    roster = [
+        {
+            "idx": idx,
+            "steam_id": p["steam_id"],
+            "name": p["player_name"],
+            "is_focus": bool(p["is_focus_player"]),
+        }
+        for idx, p in enumerate(players_list)
+    ]
+    sid_to_idx = {r["steam_id"]: r["idx"] for r in roster}
+
+    rounds_map: dict[int, dict] = {}
+
+    def get_round_bucket(rnd: int) -> dict:
+        if rnd not in rounds_map:
+            rounds_map[rnd] = {
+                "round": rnd + 1,
+                "winner": None,
+                "startTick": None,
+                "endTick": None,
+                "frames": [],
+                "kills": [],
+                "grenades": [],
+                "bombEvents": [],
+            }
+        return rounds_map[rnd]
+
+    for row in [r for r in _to_records(extra_meta.get("round_start")) if not _is_warmup(r)]:
+        rnd = _resolve_round(row, 0)
+        b = get_round_bucket(rnd)
+        t = _safe_int(row.get("tick"), 0)
+        if b["startTick"] is None or t < b["startTick"]:
+            b["startTick"] = t
+
+    for row in [r for r in _to_records(round_ends) if not _is_warmup(r)]:
+        rnd = _resolve_round(row, 0)
+        b = get_round_bucket(rnd)
+        t = _safe_int(row.get("tick"), 0)
+        winner = _normalize_team(row.get("winner"))
+        if winner:
+            b["winner"] = winner
+        if b["endTick"] is None or t > b["endTick"]:
+            b["endTick"] = t
+
+    # Group sampled tick rows into frames per round
+    frames_by_round_tick: dict[tuple[int, int], list[list]] = {}
+    for row in sampled_ticks:
+        sid = _clean_steamid(row.get("steamid") or row.get("steam_id"))
+        if not sid or sid not in sid_to_idx:
+            continue
+        x = row.get("X")
+        y = row.get("Y")
+        if x is None or y is None:
+            continue
+        rnd = _resolve_round(row, 0)
+        t = _safe_int(row.get("tick"), 0)
+        team = _normalize_team(row.get("team_num") or row.get("team_name"))
+        team_code = 3 if team == "CT" else 2 if team == "T" else 0
+        alive = 1 if _safe_bool(row.get("is_alive")) else 0
+        hp = max(0, min(100, _safe_int(row.get("health"), 0)))
+        frames_by_round_tick.setdefault((rnd, t), []).append(
+            [
+                sid_to_idx[sid],
+                round(_safe_float(x, 0.0)),
+                round(_safe_float(y, 0.0)),
+                round(_safe_float(row.get("Z"), 0.0)),
+                round(_safe_float(row.get("yaw"), 0.0)),
+                hp,
+                team_code,
+                alive,
+            ]
+        )
+
+    for (rnd, t), plist in sorted(frames_by_round_tick.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        b = get_round_bucket(rnd)
+        b["frames"].append({"t": t, "p": plist})
+
+    # Kills
+    for row in [r for r in _to_records(deaths) if not _is_warmup(r)]:
+        rnd = _resolve_round(row, 0)
+        b = get_round_bucket(rnd)
+        att_id = _clean_steamid(row.get("attacker_steamid"))
+        vic_id = _clean_steamid(row.get("user_steamid"))
+        b["kills"].append(
+            {
+                "t": _safe_int(row.get("tick"), 0),
+                "attIdx": sid_to_idx.get(att_id, -1) if att_id else -1,
+                "attName": str(row.get("attacker_name") or ""),
+                "attTeam": _pick_team(row, "attacker") or "",
+                "vicIdx": sid_to_idx.get(vic_id, -1) if vic_id else -1,
+                "vicName": str(row.get("user_name") or ""),
+                "vicTeam": _pick_team(row, "user") or "",
+                "weapon": str(row.get("weapon") or "").removeprefix("weapon_"),
+                "hs": _safe_bool(row.get("headshot")),
+                "ax": round(_safe_float(row.get("attacker_X"), 0.0)),
+                "ay": round(_safe_float(row.get("attacker_Y"), 0.0)),
+                "vx": round(_safe_float(row.get("user_X"), 0.0)),
+                "vy": round(_safe_float(row.get("user_Y"), 0.0)),
+            }
+        )
+
+    # Grenades
+    grenade_specs = [
+        ("smokes", "smoke", 1152),     # ~18s
+        ("infernos", "molotov", 448),  # ~7s
+        ("flashes", "flash", 48),      # ~0.75s
+        ("hes", "he", 48),             # ~0.75s
+    ]
+    for meta_key, gtype, duration in grenade_specs:
+        for row in [r for r in _to_records(extra_meta.get(meta_key)) if not _is_warmup(r)]:
+            x = row.get("x") if "x" in row else row.get("X")
+            y = row.get("y") if "y" in row else row.get("Y")
+            if x is None or y is None:
+                continue
+            rnd = _resolve_round(row, 0)
+            t = _safe_int(row.get("tick"), 0)
+            get_round_bucket(rnd)["grenades"].append(
+                {
+                    "type": gtype,
+                    "t": t,
+                    "endT": t + duration,
+                    "x": round(_safe_float(x, 0.0)),
+                    "y": round(_safe_float(y, 0.0)),
+                    "z": round(_safe_float(row.get("z") if "z" in row else row.get("Z"), 0.0)),
+                }
+            )
+
+    # Bomb events
+    for meta_key, btype in [
+        ("bomb_planted", "planted"),
+        ("bomb_defused", "defused"),
+        ("bomb_exploded", "exploded"),
+    ]:
+        for row in [r for r in _to_records(extra_meta.get(meta_key)) if not _is_warmup(r)]:
+            rnd = _resolve_round(row, 0)
+            x = row.get("user_X") or row.get("X") or row.get("x") or 0
+            y = row.get("user_Y") or row.get("Y") or row.get("y") or 0
+            get_round_bucket(rnd)["bombEvents"].append(
+                {
+                    "type": btype,
+                    "t": _safe_int(row.get("tick"), 0),
+                    "x": round(_safe_float(x, 0.0)),
+                    "y": round(_safe_float(y, 0.0)),
+                }
+            )
+
+    rounds = []
+    for rnd in sorted(rounds_map.keys()):
+        b = rounds_map[rnd]
+        if not b["frames"]:
+            continue
+        b["frames"].sort(key=lambda f: f["t"])
+        b["kills"].sort(key=lambda k: k["t"])
+        b["grenades"].sort(key=lambda g: g["t"])
+        b["bombEvents"].sort(key=lambda e: e["t"])
+        if b["startTick"] is None:
+            b["startTick"] = b["frames"][0]["t"]
+        if b["endTick"] is None:
+            b["endTick"] = b["frames"][-1]["t"]
+        rounds.append(b)
+
+    if not rounds:
+        return None
+
+    return {
+        "map_name": map_name,
+        "tickrate": 64,
+        "players": roster,
+        "rounds": rounds,
+    }
+
+
 def parse_replay_file(
     file_path: Path,
     focus_player_query: str | None = None,
@@ -584,6 +785,13 @@ def parse_replay_file(
             round_ends_df=round_ends,
             focus_player_query=focus_player_query,
             secondary_query=secondary_query,
+            extra_meta=extra_meta,
+        )
+        parsed["replay_2d"] = _build_replay_2d(
+            map_name=parsed["map_name"],
+            players_list=parsed["players"],
+            deaths=deaths,
+            round_ends=round_ends,
             extra_meta=extra_meta,
         )
     except DemoParseError:

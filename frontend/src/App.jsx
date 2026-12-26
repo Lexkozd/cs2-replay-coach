@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Activity,
   ChevronDown,
   Crosshair,
   Gauge,
+  Globe,
+  KeyRound,
   LayoutGrid,
   List,
   Loader2,
+  Map as MapIcon,
   Pencil,
   Plus,
   RefreshCw,
@@ -17,10 +19,13 @@ import { api, formatMapName, formatOrdinal, formatShortDate, isBrowserMode, ordi
 import CoachingCards from './components/CoachingCards'
 import DemoUploadModal from './components/DemoUploadModal'
 import EmptyMatchUpload from './components/EmptyMatchUpload'
+import ExternalStatsView from './components/ExternalStatsView'
 import MatchDetailsTabs from './components/MatchDetailsTabs'
 import MatchSidebar from './components/MatchSidebar'
 import ProfileOnboarding from './components/ProfileOnboarding'
 import RadarComparisonChart from './components/RadarComparisonChart'
+import Replay2DViewer from './components/Replay2DViewer'
+import SteamSyncView from './components/SteamSyncView'
 import TrendLineChart from './components/TrendLineChart'
 
 const RESULT_BADGE = {
@@ -31,8 +36,10 @@ const RESULT_BADGE = {
 
 const NAV_TABS = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
+  { key: 'replay', label: '2D Replay', icon: MapIcon },
+  { key: 'steam', label: 'Steam Sync', icon: KeyRound },
+  { key: 'external', label: 'External Stats', icon: Globe },
   { key: 'matches', label: 'Matches', icon: List },
-  { key: 'analytics', label: 'Analytics', icon: Activity },
   { key: 'benchmarks', label: 'Benchmarks', icon: Gauge },
 ]
 
@@ -544,7 +551,7 @@ export default function App() {
 
         {/* Right: Controls */}
         <div className="flex items-center gap-2 shrink-0">
-          {matches.length > 0 && activeNav !== 'benchmarks' && (
+          {matches.length > 0 && activeNav !== 'benchmarks' && activeNav !== 'steam' && activeNav !== 'external' && (
             <div className="hidden md:flex items-center gap-1.5">
               <label htmlFor="rank-tier-select" className="text-[10px] font-mono uppercase tracking-wider text-slate-400 whitespace-nowrap">
                 Compare vs
@@ -700,6 +707,23 @@ export default function App() {
               selectedTier={compareTier}
               onChangeTier={handleChangeTier}
             />
+          ) : activeNav === 'steam' ? (
+            <SteamSyncView
+              profile={activeProfile}
+              rankTiers={rankTiers}
+              onProfileUpdated={(updated) =>
+                setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+              }
+              onMatchImported={handleUploaded}
+              onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
+            />
+          ) : activeNav === 'external' ? (
+            <ExternalStatsView
+              profile={activeProfile}
+              onProfileUpdated={(updated) =>
+                setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+              }
+            />
           ) : activeNav === 'matches' ? (
             <MatchesTableView
               matches={matches}
@@ -714,6 +738,11 @@ export default function App() {
               rankTiers={rankTiers}
               onUploaded={handleUploaded}
               onOpenWatcher={() => setUploadState({ open: true, tab: 'watcher' })}
+            />
+          ) : activeNav === 'replay' ? (
+            <Replay2DViewer
+              matchDetail={matchDetail}
+              onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
             />
           ) : matchDetail && insights ? (
             <>
