@@ -258,26 +258,7 @@ export default function DemoUploadModal({
                       {(file.size / (1024 * 1024)).toFixed(2)} MB · Click to change file
                     </p>
                   </div>
-                ) : isBrowserMode() ? (
-            <div className="space-y-3 rounded-xl bg-[#0d1320] border border-slate-800 p-4 text-xs text-slate-300 leading-relaxed">
-              <p className="font-semibold text-cyan-300">Browser Mode Active</p>
-              <p>
-                Web browsers cannot automatically watch folders on your computer for security reasons. Use the{' '}
-                <button
-                  type="button"
-                  onClick={() => setTab('upload')}
-                  className="text-cyan-400 underline cursor-pointer"
-                >
-                  Drag &amp; Drop .dem
-                </button>{' '}
-                tab to analyze replays directly in your browser.
-              </p>
-              <p className="text-slate-400">
-                For automatic CS2 replay folder scanning and SQLite storage, run{' '}
-                <code className="text-slate-200">Start-CS2ReplayCoach.bat</code> locally.
-              </p>
-            </div>
-          ) : (
+                ) : (
                   <div className="space-y-1.5">
                     <UploadCloud className="w-8 h-8 mx-auto text-cyan-400" />
                     <p className="text-sm font-medium text-slate-200">
