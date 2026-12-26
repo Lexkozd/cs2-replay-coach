@@ -4,6 +4,44 @@ const BACKEND_URL_KEY = 'cs2_replay_coach_backend_url'
 let resolvedMode = null // 'browser' | 'server'
 let modePromise = null
 
+const SHARE_CODE_EXTRACT_RE = /CSGO-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}/i
+
+export function extractShareCode(raw) {
+  const text = String(raw || '').trim()
+  const match = text.match(SHARE_CODE_EXTRACT_RE)
+  return match ? match[0] : text
+}
+
+export async function probeLocalCompanion(url = 'http://127.0.0.1:8000') {
+  const base = String(url || '').trim().replace(/\/+$/, '')
+  if (!base) return { ok: false, error: 'Enter a backend URL first.' }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 2500)
+  try {
+    const res = await fetch(`${base}/api/health`, {
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    })
+    if (!res.ok) return { ok: false, error: `HTTP ${res.status} from ${base}` }
+    const data = await res.json()
+    if (data?.status === 'ok') {
+      setCustomBackendUrl(base)
+      return { ok: true, url: base, parserEngine: data.parser_engine || 'node-demoparser2' }
+    }
+    return { ok: false, error: 'Endpoint responded, but not a CS2 Replay Coach backend.' }
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err?.name === 'AbortError'
+          ? `Timed out contacting ${base}. Make sure Start-CS2ReplayCoach.bat is running.`
+          : `Could not reach ${base}. Make sure Start-CS2ReplayCoach.bat is running locally.`,
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function getCustomBackendUrl() {
   try {
     return (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '')

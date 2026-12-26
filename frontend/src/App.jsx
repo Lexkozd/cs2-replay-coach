@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ChevronDown,
-  Crosshair,
+  Download,
   Gauge,
   Globe,
   LayoutGrid,
@@ -13,9 +13,18 @@ import {
   RefreshCw,
   Settings,
   Trash2,
+  Upload,
   User,
 } from 'lucide-react'
-import { api, formatMapName, formatOrdinal, formatShortDate, isBrowserMode, ordinalSuffix } from './api'
+import {
+  api,
+  formatMapName,
+  formatOrdinal,
+  formatShortDate,
+  getCustomBackendUrl,
+  isBrowserMode,
+  ordinalSuffix,
+} from './api'
 import CoachingCards from './components/CoachingCards'
 import DemoUploadModal from './components/DemoUploadModal'
 import EmptyMatchUpload from './components/EmptyMatchUpload'
@@ -28,10 +37,12 @@ import Replay2DViewer from './components/Replay2DViewer'
 import SettingsView from './components/SettingsView'
 import TrendLineChart from './components/TrendLineChart'
 
+const CROSSHAIR_URL = `${import.meta.env.BASE_URL}assets/drawful/doodle-crosshair.png`
+
 const RESULT_BADGE = {
-  WIN: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/50',
-  LOSS: 'bg-rose-500/15 text-rose-300 border-rose-400/50',
-  TIE: 'bg-slate-600/25 text-slate-300 border-slate-500/45',
+  WIN: 'drawful-stamp drawful-stamp-green',
+  LOSS: 'drawful-stamp drawful-stamp-coral',
+  TIE: 'drawful-stamp text-[#52525b] bg-[#f3efe4]',
 }
 
 const NAV_TABS = [
@@ -56,21 +67,21 @@ function BenchmarksView({ rankTiers, selectedTier, onChangeTier }) {
   }, [selectedTier])
 
   return (
-    <section className="hud-panel overflow-hidden">
-      <div className="px-5 py-4 border-b border-cyan-500/20 flex flex-wrap items-center justify-between gap-3 bg-[#08101c]/70">
+    <section className="drawful-card overflow-hidden">
+      <div className="px-5 py-4 border-b-2 border-[#18181b] flex flex-wrap items-center justify-between gap-3 bg-[#f0ece1]">
         <div>
-          <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-slate-100">
+          <h2 className="font-display text-xl text-[#18181b]">
             Premier Rank Benchmarks
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Static seed baselines blended with crowd-sourced lobby players from your uploaded <code className="text-cyan-300">.dem</code> matches.
+          <p className="text-xs font-mono text-[#52525b] mt-0.5">
+            Static seed baselines blended with crowd-sourced lobby players from your uploaded <code className="text-[#e6007e] font-bold">.dem</code> matches.
           </p>
         </div>
 
         <select
           value={selectedTier}
           onChange={(e) => onChangeTier(e.target.value)}
-          className="rounded-lg bg-[#070d16] border border-cyan-500/35 px-3 py-1.5 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none cursor-pointer"
+          className="drawful-input px-3 py-1.5 text-xs font-mono cursor-pointer"
         >
           {rankTiers.map((t) => (
             <option key={t} value={t}>
@@ -82,13 +93,13 @@ function BenchmarksView({ rankTiers, selectedTier, onChangeTier }) {
 
       {loading ? (
         <div className="py-12 flex items-center justify-center">
-          <Loader2 className="w-5 h-5 animate-spin text-cyan-400" />
+          <Loader2 className="w-5 h-5 animate-spin text-[#e6007e]" />
         </div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#08101c]/90 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+              <tr className="bg-[#f9f7f2] text-[10px] font-mono font-bold uppercase tracking-wider text-[#52525b] border-b-2 border-[#18181b]/15">
                 <th className="px-4 py-2.5">Metric</th>
                 <th className="px-3 py-2.5">Category</th>
                 <th className="px-3 py-2.5 text-right">Win Corr.</th>
@@ -100,30 +111,30 @@ function BenchmarksView({ rankTiers, selectedTier, onChangeTier }) {
             </thead>
             <tbody>
               {rows.map((b) => (
-                <tr key={b.stat_key} className="border-t border-cyan-500/12 hover:bg-cyan-500/5 transition">
-                  <td className="px-4 py-3 text-xs font-display font-bold uppercase tracking-wide text-slate-100 whitespace-nowrap">
+                <tr key={b.stat_key} className="border-t border-[#18181b]/12 hover:bg-[#f6f4ee] transition">
+                  <td className="px-4 py-3 text-sm font-display text-[#18181b] whitespace-nowrap">
                     {b.label}
                     {!b.higher_is_better && (
-                      <span className="ml-1.5 text-[9px] font-mono font-normal lowercase text-orange-300/80">
+                      <span className="ml-1.5 text-[9.5px] font-mono text-[#b43c2c]">
                         (lower is better)
                       </span>
                     )}
                   </td>
-                  <td className="px-3 py-3 text-[11px] text-slate-400">{b.category}</td>
-                  <td className="px-3 py-3 text-xs font-mono text-right text-cyan-300">
+                  <td className="px-3 py-3 text-[11px] font-mono text-[#52525b]">{b.category}</td>
+                  <td className="px-3 py-3 text-xs font-mono font-bold text-right text-[#e6007e]">
                     {Number(b.win_correlation).toFixed(2)}
                   </td>
-                  <td className="px-3 py-3 text-xs font-mono text-right text-slate-400">
+                  <td className="px-3 py-3 text-xs font-mono text-right text-[#52525b]">
                     {Number(b.p25).toFixed(1)}
                   </td>
-                  <td className="px-3 py-3 text-xs font-mono font-bold text-right text-slate-100">
+                  <td className="px-3 py-3 text-xs font-mono font-bold text-right text-[#18181b]">
                     {Number(b.mean).toFixed(b.stat_key === 'kd_ratio' ? 2 : 1)}
                   </td>
-                  <td className="px-3 py-3 text-xs font-mono text-right text-emerald-300">
+                  <td className="px-3 py-3 text-xs font-mono font-bold text-right text-[#1f7a44]">
                     {Number(b.p75).toFixed(1)}
                   </td>
-                  <td className="px-4 py-3 text-[11px] font-mono text-right text-slate-400 whitespace-nowrap">
-                    {b.static_sample_count} + <span className="text-cyan-300">{b.crowd_sample_count} crowd</span>
+                  <td className="px-4 py-3 text-[11px] font-mono text-right text-[#52525b] whitespace-nowrap">
+                    {b.static_sample_count} + <span className="text-[#22864b] font-bold">{b.crowd_sample_count} crowd</span>
                   </td>
                 </tr>
               ))}
@@ -135,101 +146,210 @@ function BenchmarksView({ rankTiers, selectedTier, onChangeTier }) {
   )
 }
 
-function MatchesTableView({ matches, selectedId, onSelect, onDelete, onOpenUpload }) {
+function MatchesTableView({
+  matches,
+  steamMatches = [],
+  leetifyMatches = [],
+  selectedId,
+  onSelect,
+  onDelete,
+  onOpenUpload,
+  onOpenSettings,
+}) {
   return (
-    <section className="hud-panel overflow-hidden">
-      <div className="px-5 py-4 border-b border-cyan-500/20 flex flex-wrap items-center justify-between gap-3 bg-[#08101c]/70">
-        <div>
-          <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-slate-100">
-            Uploaded Matches
-          </h2>
-          <p className="text-xs font-mono text-slate-400 mt-0.5 uppercase">
-            [ {matches.length} {matches.length === 1 ? 'DEMO' : 'DEMOS'} LOGGED ]
-          </p>
+    <div className="space-y-4">
+      <section className="drawful-card overflow-hidden">
+        <div className="px-5 py-4 border-b-2 border-[#18181b] flex flex-wrap items-center justify-between gap-3 bg-[#f0ece1]">
+          <div>
+            <h2 className="font-display text-xl text-[#18181b]">
+              Analyzed .dem Matches
+            </h2>
+            <p className="text-xs font-mono text-[#52525b] mt-0.5">
+              {matches.length} {matches.length === 1 ? 'demo' : 'demos'} analyzed
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenUpload}
+            className="drawful-btn-ink inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-xs font-bold uppercase cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Upload .dem
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={onOpenUpload}
-          className="hud-btn-orange inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-display text-xs font-bold uppercase tracking-[0.08em] cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Upload .dem
-        </button>
-      </div>
 
-      {matches.length === 0 ? (
-        <div className="py-12 text-center text-xs text-slate-400">
-          No demos uploaded for this profile yet.
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="bg-[#08101c]/90 text-[10px] font-mono uppercase tracking-wider text-slate-400">
-                <th className="px-4 py-2.5">Map</th>
-                <th className="px-3 py-2.5">Result</th>
-                <th className="px-3 py-2.5">Rank Tier</th>
-                <th className="px-3 py-2.5 text-right">K/D/A</th>
-                <th className="px-3 py-2.5 text-right">ADR</th>
-                <th className="px-3 py-2.5 text-right">KAST</th>
-                <th className="px-3 py-2.5 text-right">Overall</th>
-                <th className="px-3 py-2.5 text-right">Played</th>
-                <th className="px-4 py-2.5 text-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {matches.map((m) => (
-                <tr
-                  key={m.id}
-                  onClick={() => onSelect(m.id)}
-                  className={`border-t border-cyan-500/12 cursor-pointer transition ${
-                    m.id === selectedId ? 'bg-cyan-500/12' : 'hover:bg-cyan-500/5'
-                  }`}
-                >
-                  <td className="px-4 py-3 font-display font-bold uppercase text-sm text-slate-100">
-                    {formatMapName(m.map_name)}
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border uppercase ${RESULT_BADGE[m.result] || RESULT_BADGE.TIE}`}>
-                      {m.result} {m.score_team}-{m.score_enemy}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-xs text-slate-300 whitespace-nowrap">{m.rank_tier}</td>
-                  <td className="px-3 py-3 text-xs font-mono text-right text-slate-200">
-                    {m.kills}/{m.deaths}/{m.assists}
-                  </td>
-                  <td className="px-3 py-3 text-xs font-mono font-semibold text-right text-cyan-300">
-                    {m.adr.toFixed(1)}
-                  </td>
-                  <td className="px-3 py-3 text-xs font-mono text-right text-slate-200">
-                    {m.kast_pct.toFixed(1)}%
-                  </td>
-                  <td className="px-3 py-3 text-xs font-display font-bold text-right text-orange-400">
-                    {formatOrdinal(m.overall_percentile)}
-                  </td>
-                  <td className="px-3 py-3 text-[11px] font-mono text-right text-slate-400">
-                    {formatShortDate(m.played_at)}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onDelete(m.id)
-                      }}
-                      className="p-1.5 rounded hover:bg-rose-500/20 text-slate-500 hover:text-rose-300 transition cursor-pointer"
-                      aria-label="Delete match"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
+        {matches.length === 0 ? (
+          <div className="py-10 text-center text-xs font-mono text-[#52525b]">
+            No <code className="text-[#e6007e] font-bold">.dem</code> demos uploaded for this profile yet.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#f9f7f2] text-[10px] font-mono font-bold uppercase tracking-wider text-[#52525b]">
+                  <th className="px-4 py-2.5">Map</th>
+                  <th className="px-3 py-2.5">Result</th>
+                  <th className="px-3 py-2.5">Rank Tier</th>
+                  <th className="px-3 py-2.5 text-right">K/D/A</th>
+                  <th className="px-3 py-2.5 text-right">ADR</th>
+                  <th className="px-3 py-2.5 text-right">KAST</th>
+                  <th className="px-3 py-2.5 text-right">Overall</th>
+                  <th className="px-3 py-2.5 text-right">Played</th>
+                  <th className="px-4 py-2.5 text-right">Action</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {matches.map((m) => (
+                  <tr
+                    key={m.id}
+                    onClick={() => onSelect(m.id)}
+                    className={`border-t border-[#18181b]/12 cursor-pointer transition ${
+                      m.id === selectedId ? 'bg-[#fff0f7]' : 'hover:bg-[#f6f4ee]'
+                    }`}
+                  >
+                    <td className="px-4 py-3 font-display text-sm text-[#18181b]">
+                      {formatMapName(m.map_name)}
+                    </td>
+                    <td className="px-3 py-3">
+                      <span className={`text-[9.5px] ${RESULT_BADGE[m.result] || RESULT_BADGE.TIE}`}>
+                        {m.result} {m.score_team}-{m.score_enemy}
+                      </span>
+                    </td>
+                    <td className="px-3 py-3 text-xs font-mono text-[#52525b] whitespace-nowrap">{m.rank_tier}</td>
+                    <td className="px-3 py-3 text-xs font-mono text-right text-[#18181b]">
+                      {m.kills}/{m.deaths}/{m.assists}
+                    </td>
+                    <td className="px-3 py-3 text-xs font-mono font-bold text-right text-[#e6007e]">
+                      {m.adr.toFixed(1)}
+                    </td>
+                    <td className="px-3 py-3 text-xs font-mono text-right text-[#18181b]">
+                      {m.kast_pct.toFixed(1)}%
+                    </td>
+                    <td className="px-3 py-3 text-xs font-display text-right text-[#1f7a44]">
+                      {formatOrdinal(m.overall_percentile)}
+                    </td>
+                    <td className="px-3 py-3 text-[11px] font-mono text-right text-[#52525b]">
+                      {formatShortDate(m.played_at)}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          onDelete(m.id)
+                        }}
+                        className="p-1.5 rounded hover:bg-[#fff0ed] text-[#71717a] hover:text-[#b43c2c] transition cursor-pointer"
+                        aria-label="Delete match"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* Synced Steam & Leetify Matches */}
+      <section className="drawful-card-gold overflow-hidden">
+        <div className="px-5 py-4 border-b-2 border-[#18181b] flex flex-wrap items-center justify-between gap-3 bg-[#fff3d1]">
+          <div>
+            <h3 className="font-display text-lg text-[#18181b]">
+              Synced Games (Steam &amp; Leetify)
+            </h3>
+            <p className="text-xs font-mono text-[#52525b] mt-0.5">
+              {steamMatches.length} Steam share code{steamMatches.length === 1 ? '' : 's'} · {leetifyMatches.length} Leetify recent
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            className="drawful-btn-paper px-3 py-1.5 text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            Manage Sync
+          </button>
         </div>
-      )}
-    </section>
+
+        {steamMatches.length === 0 && leetifyMatches.length === 0 ? (
+          <div className="py-8 text-center text-xs font-mono text-[#52525b]">
+            No synced Steam share codes or Leetify matches yet. Add your share code or Leetify key in Settings.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-[#fffbf0] text-[10px] font-mono font-bold uppercase text-[#52525b]">
+                  <th className="px-4 py-2.5">Source</th>
+                  <th className="px-3 py-2.5">Match / Code</th>
+                  <th className="px-3 py-2.5">Status / Outcome</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {steamMatches.map((sm) => (
+                  <tr key={`tbl-sm-${sm.id}`} className="border-t border-[#18181b]/15 text-xs">
+                    <td className="px-4 py-3">
+                      <span className="drawful-stamp drawful-stamp-magenta text-[9px]">Steam</span>
+                    </td>
+                    <td className="px-3 py-3 font-mono font-bold text-[#18181b] whitespace-nowrap">
+                      {sm.share_code}
+                    </td>
+                    <td className="px-3 py-3 font-mono text-[#52525b]">
+                      {sm.status} {sm.match_id_decoded ? `· ID ${sm.match_id_decoded}` : ''}
+                    </td>
+                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                      {sm.steam_launch_url && (
+                        <a
+                          href={sm.steam_launch_url}
+                          className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase"
+                        >
+                          <Download className="w-3 h-3" />
+                          Download in CS2
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={onOpenUpload}
+                        className="drawful-btn-ink inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3" />
+                        Analyze .dem
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {leetifyMatches.map((rm, idx) => (
+                  <tr key={`tbl-lf-${rm.id || idx}`} className="border-t border-[#18181b]/15 text-xs">
+                    <td className="px-4 py-3">
+                      <span className="drawful-stamp drawful-stamp-green text-[9px]">Leetify</span>
+                    </td>
+                    <td className="px-3 py-3 font-display text-[#18181b]">
+                      {formatMapName(rm.map_name || rm.map || 'CS2 Match')}
+                    </td>
+                    <td className="px-3 py-3 font-mono text-[#52525b]">
+                      {rm.outcome || rm.result || 'Recent'} · {rm.data_source || rm.dataSource || 'matchmaking'}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={onOpenUpload}
+                        className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                      >
+                        <Upload className="w-3 h-3" />
+                        Upload .dem
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
   )
 }
 
@@ -247,10 +367,12 @@ export default function App() {
   const [profiles, setProfiles] = useState([])
   const [activeProfileId, setActiveProfileId] = useState(null)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
-  const [profileModal, setProfileModal] = useState(null) // null | 'create' | 'edit'
+  const [profileModal, setProfileModal] = useState(null)
   const profileMenuRef = useRef(null)
 
   const [matches, setMatches] = useState([])
+  const [steamMatches, setSteamMatches] = useState([])
+  const [leetifyMatches, setLeetifyMatches] = useState([])
   const [selectedMatchId, setSelectedMatchId] = useState(null)
   const [compareTier, setCompareTier] = useState('10k-15k (Blue)')
   const [matchDetail, setMatchDetail] = useState(null)
@@ -271,6 +393,36 @@ export default function App() {
     }
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
+  }, [])
+
+  const loadSyncedGames = useCallback(async (profile) => {
+    if (!profile) {
+      setSteamMatches([])
+      setLeetifyMatches([])
+      return
+    }
+    try {
+      const smList = await api.getSteamMatches(profile.id)
+      setSteamMatches(Array.isArray(smList) ? smList : [])
+    } catch {
+      setSteamMatches([])
+    }
+
+    // Non-blocking Leetify recent matches fetch when user configured API key + SteamID64
+    if (profile.leetify_api_key && profile.steam_id) {
+      api.fetchLeetifyStats({
+        steam_id: profile.steam_id,
+        api_key: profile.leetify_api_key,
+      })
+        .then((data) => {
+          setLeetifyMatches(Array.isArray(data?.recent_matches) ? data.recent_matches : [])
+        })
+        .catch(() => {
+          setLeetifyMatches([])
+        })
+    } else {
+      setLeetifyMatches([])
+    }
   }, [])
 
   const loadMatchData = useCallback(async (profileId, matchId, tierOverride) => {
@@ -300,6 +452,8 @@ export default function App() {
   const loadProfileWorkspace = useCallback(async (profile, preferredMatchId = null) => {
     if (!profile) {
       setMatches([])
+      setSteamMatches([])
+      setLeetifyMatches([])
       setSelectedMatchId(null)
       setMatchDetail(null)
       setInsights(null)
@@ -308,7 +462,10 @@ export default function App() {
     }
     const tier = profile.rank_tier || '10k-15k (Blue)'
     setCompareTier(tier)
-    const matchList = await api.getMatches(profile.id)
+    const [matchList] = await Promise.all([
+      api.getMatches(profile.id),
+      loadSyncedGames(profile),
+    ])
     setMatches(matchList)
 
     const nextId =
@@ -326,7 +483,7 @@ export default function App() {
       setInsights(null)
       setTrends(null)
     }
-  }, [loadMatchData])
+  }, [loadMatchData, loadSyncedGames])
 
   const bootstrap = useCallback(async (preferredProfileId = null, preferredMatchId = null) => {
     setLoading(true)
@@ -367,11 +524,36 @@ export default function App() {
     bootstrap()
   }, [bootstrap])
 
+  const tryAutoSteamSync = useCallback(async (profile) => {
+    const canHitBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
+    if (
+      canHitBackend &&
+      profile?.steam_id &&
+      profile?.steam_auth_code &&
+      profile?.last_share_code &&
+      profile?.steam_api_key
+    ) {
+      try {
+        const res = await api.syncSteamMatches({
+          profile_id: profile.id,
+          steam_id: profile.steam_id,
+          auth_code: profile.steam_auth_code,
+          last_share_code: profile.last_share_code,
+          api_key: profile.steam_api_key,
+        })
+        if (Array.isArray(res?.matches)) setSteamMatches(res.matches)
+      } catch {
+        // Non-blocking: user can inspect errors inside Settings > Steam Sync
+      }
+    }
+  }, [])
+
   const handleCreateProfile = async (payload) => {
     const created = await api.createProfile(payload)
     setProfileModal(null)
     setProfileMenuOpen(false)
     await bootstrap(created.id, null)
+    tryAutoSteamSync(created)
   }
 
   const handleUpdateProfile = async (payload) => {
@@ -380,6 +562,7 @@ export default function App() {
     setProfileModal(null)
     setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
     setCompareTier(updated.rank_tier)
+    await loadSyncedGames(updated)
     if (selectedMatchId) {
       await loadMatchData(updated.id, selectedMatchId, updated.rank_tier)
     }
@@ -430,7 +613,10 @@ export default function App() {
     if (result?.match?.id) {
       const nextTier = result.match.rank_tier || compareTier
       setCompareTier(nextTier)
-      const matchList = await api.getMatches(activeProfile.id)
+      const [matchList] = await Promise.all([
+        api.getMatches(activeProfile.id),
+        loadSyncedGames(activeProfile),
+      ])
       setMatches(matchList)
       setSelectedMatchId(result.match.id)
       await loadMatchData(activeProfile.id, result.match.id, nextTier)
@@ -468,24 +654,30 @@ export default function App() {
     }
   }
 
+  const handleCompanionConnected = async () => {
+    if (!activeProfile) return
+    await tryAutoSteamSync(activeProfile)
+    await loadSyncedGames(activeProfile)
+  }
+
   if (loading) {
     return (
-      <div className="hud-bg min-h-screen text-slate-300 flex flex-col items-center justify-center gap-3">
-        <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
-        <span className="text-xs font-mono uppercase tracking-wider">Initializing CS2 Tactical HUD...</span>
+      <div className="drawful-paper min-h-screen text-[#52525b] flex flex-col items-center justify-center gap-3">
+        <Loader2 className="w-6 h-6 animate-spin text-[#e6007e]" />
+        <span className="text-xs font-mono font-bold uppercase tracking-wider">Sharpening pencils...</span>
       </div>
     )
   }
 
   if (!loading && error && profiles.length === 0) {
     return (
-      <div className="hud-bg min-h-screen text-slate-100 flex items-center justify-center p-4">
-        <div className="hud-panel max-w-md w-full p-6 text-center space-y-4">
-          <p className="text-sm font-semibold text-rose-300">{error}</p>
+      <div className="drawful-paper min-h-screen text-[#18181b] flex items-center justify-center p-4">
+        <div className="drawful-card max-w-md w-full p-6 text-center space-y-4">
+          <p className="text-sm font-mono font-bold text-[#b43c2c]">{error}</p>
           <button
             type="button"
             onClick={() => bootstrap()}
-            className="hud-btn-cyan inline-flex items-center gap-1.5 rounded-lg px-4 py-2 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+            className="drawful-btn-ink inline-flex items-center gap-1.5 px-4 py-2 font-mono text-xs font-bold uppercase cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Retry Connection
@@ -495,7 +687,6 @@ export default function App() {
     )
   }
 
-  // First-run onboarding when no profile exists
   if (profiles.length === 0 || !activeProfile) {
     return (
       <ProfileOnboarding
@@ -509,26 +700,29 @@ export default function App() {
   }
 
   return (
-    <div className="hud-bg min-h-screen text-slate-100 flex flex-col">
-      {/* Tactical Top HUD Navbar */}
-      <header className="sticky top-0 z-30 h-[66px] border-b border-cyan-500/25 bg-[#070d16]/92 backdrop-blur-md px-4 lg:px-5 flex items-center justify-between gap-3">
+    <div className="drawful-paper min-h-screen text-[#18181b] flex flex-col">
+      {/* Sketchbook Top Navbar */}
+      <header className="sticky top-0 z-30 h-[68px] border-b-2 border-[#18181b] bg-[#f6f4ee]/95 backdrop-blur-sm px-4 lg:px-5 flex items-center justify-between gap-3">
         {/* Left: Brand */}
-        <div className="flex items-center gap-3 min-w-0 shrink-0">
-          <div className="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/55 flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(34,211,238,0.22)]">
-            <Crosshair className="w-5 h-5 text-cyan-300" />
-          </div>
+        <div className="flex items-center gap-2.5 min-w-0 shrink-0">
+          <img
+            src={CROSSHAIR_URL}
+            alt=""
+            className="w-10 h-10 object-contain ink-blend shrink-0 select-none"
+          />
           <div className="min-w-0">
-            <h1 className="font-display text-base font-bold uppercase tracking-[0.08em] text-cyan-200 leading-tight truncate">
+            <h1 className="font-display text-lg text-[#18181b] leading-none truncate">
               CS2 Replay Coach
+              <span className="font-hand text-2xl text-[#e6007e] ml-1">2</span>
             </h1>
-            <p className="text-[9.5px] font-mono uppercase tracking-[0.12em] text-slate-400 truncate">
-              // {parserReady ? (browserMode ? 'Browser WASM Ready' : 'demoparser2 Ready') : 'Parser Unavailable'}
+            <p className="text-[10px] font-mono text-[#52525b] truncate mt-0.5">
+              {parserReady ? (browserMode ? 'browser wasm ready' : 'demoparser2 ready') : 'parser unavailable'}
             </p>
           </div>
         </div>
 
         {/* Center: Primary Navigation Tabs */}
-        <nav className="hidden xl:flex items-center gap-1 h-full" aria-label="Primary">
+        <nav className="hidden xl:flex items-center gap-1" aria-label="Primary">
           {NAV_TABS.map(({ key, label, icon: Icon }) => {
             const active = activeNav === key
             return (
@@ -536,10 +730,10 @@ export default function App() {
                 key={key}
                 type="button"
                 onClick={() => setActiveNav(key)}
-                className={`h-full px-4 inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer ${
+                className={`px-3.5 py-2 rounded-md inline-flex items-center gap-1.5 font-mono text-xs font-bold uppercase tracking-wide border-2 transition cursor-pointer ${
                   active
-                    ? 'border-cyan-400 text-cyan-200 bg-cyan-500/10'
-                    : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.02]'
+                    ? 'bg-[#18181b] text-[#fffdf8] border-[#18181b] shadow-[2px_2px_0_#e6007e]'
+                    : 'border-transparent text-[#52525b] hover:text-[#18181b] hover:bg-[#e8e3d6]'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -553,14 +747,14 @@ export default function App() {
         <div className="flex items-center gap-2 shrink-0">
           {matches.length > 0 && activeNav !== 'benchmarks' && activeNav !== 'settings' && activeNav !== 'external' && (
             <div className="hidden md:flex items-center gap-1.5">
-              <label htmlFor="rank-tier-select" className="text-[10px] font-mono uppercase tracking-wider text-slate-400 whitespace-nowrap">
-                Compare vs
+              <label htmlFor="rank-tier-select" className="text-[10px] font-mono font-bold uppercase text-[#52525b] whitespace-nowrap">
+                vs
               </label>
               <select
                 id="rank-tier-select"
                 value={compareTier}
                 onChange={(e) => handleChangeTier(e.target.value)}
-                className="rounded-lg bg-[#0b1320] border border-cyan-500/35 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none cursor-pointer"
+                className="drawful-input px-2.5 py-1.5 text-xs font-mono cursor-pointer"
               >
                 {rankTiers.map((tier) => (
                   <option key={tier} value={tier}>
@@ -576,24 +770,23 @@ export default function App() {
             <button
               type="button"
               onClick={() => setProfileMenuOpen((v) => !v)}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#0b1320] hover:bg-[#101c30] border border-cyan-500/35 px-2.5 py-1.5 text-xs transition cursor-pointer"
+              className="drawful-btn-paper inline-flex items-center gap-2 px-2.5 py-1.5 text-xs cursor-pointer"
               data-testid="profile-menu-button"
             >
-              <User className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span className="font-mono text-[10px] uppercase text-slate-400 hidden sm:inline">Player:</span>
-              <span className="font-display font-bold text-slate-100 max-w-[100px] truncate">
+              <User className="w-3.5 h-3.5 text-[#e6007e] shrink-0" />
+              <span className="font-display text-sm text-[#18181b] max-w-[100px] truncate">
                 {activeProfile.display_name}
               </span>
-              <span className="hidden lg:inline text-[10px] font-mono text-slate-400 border-l border-cyan-500/20 pl-2">
+              <span className="hidden lg:inline text-[10px] font-mono text-[#52525b] border-l border-[#18181b]/20 pl-2">
                 {activeProfile.rank_tier}
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              <ChevronDown className="w-3.5 h-3.5 text-[#52525b]" />
             </button>
 
             {profileMenuOpen && (
-              <div className="absolute right-0 mt-2 w-64 rounded-xl bg-[#0b1320] border border-cyan-500/45 shadow-[0_12px_36px_rgba(0,0,0,0.65)] overflow-hidden z-50">
-                <div className="px-3 py-2 border-b border-cyan-500/20 text-[10px] font-mono font-semibold uppercase tracking-wider text-cyan-300/80">
-                  [ Player Profiles ]
+              <div className="absolute right-0 mt-2 w-64 drawful-card overflow-hidden z-50">
+                <div className="px-3 py-2 border-b-2 border-[#18181b]/15 bg-[#f0ece1] text-[10px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
+                  Player Profiles
                 </div>
                 <div className="max-h-48 overflow-y-auto py-1">
                   {profiles.map((p) => {
@@ -605,42 +798,42 @@ export default function App() {
                         onClick={() => handleSwitchProfile(p)}
                         className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
                           isActive
-                            ? 'bg-cyan-500/15 text-cyan-200'
-                            : 'text-slate-200 hover:bg-slate-800/70'
+                            ? 'bg-[#fff0f7] text-[#e6007e]'
+                            : 'text-[#18181b] hover:bg-[#f6f4ee]'
                         }`}
                       >
                         <div className="min-w-0">
-                          <div className="font-display font-bold truncate">{p.display_name}</div>
-                          <div className="text-[10px] font-mono text-slate-400 truncate">{p.rank_tier}</div>
+                          <div className="font-display text-sm truncate">{p.display_name}</div>
+                          <div className="text-[10px] font-mono text-[#52525b] truncate">{p.rank_tier}</div>
                         </div>
-                        <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                        <span className="text-[10px] font-mono text-[#52525b] shrink-0">
                           {p.match_count} {p.match_count === 1 ? 'demo' : 'demos'}
                         </span>
                       </button>
                     )
                   })}
                 </div>
-                <div className="border-t border-cyan-500/20 p-1.5 space-y-0.5">
+                <div className="border-t-2 border-[#18181b]/15 p-1.5 space-y-0.5 bg-[#f9f7f2]">
                   <button
                     type="button"
                     onClick={() => { setProfileMenuOpen(false); setActiveNav('settings') }}
-                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-200 hover:bg-cyan-500/10 transition cursor-pointer"
+                    className="w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-mono font-bold text-[#18181b] hover:bg-[#e8e3d6] transition cursor-pointer"
                   >
-                    <Settings className="w-3.5 h-3.5 text-cyan-400" />
+                    <Settings className="w-3.5 h-3.5 text-[#e6007e]" />
                     Settings &amp; Steam Sync
                   </button>
                   <button
                     type="button"
                     onClick={() => { setProfileMenuOpen(false); setProfileModal('edit') }}
-                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-200 hover:bg-cyan-500/10 transition cursor-pointer"
+                    className="w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-mono text-[#18181b] hover:bg-[#e8e3d6] transition cursor-pointer"
                   >
-                    <Pencil className="w-3.5 h-3.5 text-slate-400" />
+                    <Pencil className="w-3.5 h-3.5 text-[#52525b]" />
                     Quick Edit Profile
                   </button>
                   <button
                     type="button"
                     onClick={() => { setProfileMenuOpen(false); setProfileModal('create') }}
-                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-cyan-300 hover:bg-cyan-500/10 transition cursor-pointer"
+                    className="w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-xs font-mono font-bold text-[#22864b] hover:bg-[#e8e3d6] transition cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     New Profile
@@ -653,7 +846,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setUploadState({ open: true, tab: 'upload' })}
-            className="hud-btn-orange inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-display text-xs font-bold uppercase tracking-[0.08em] cursor-pointer"
+            className="drawful-btn-magenta inline-flex items-center gap-1.5 px-3.5 py-1.5 font-mono text-xs font-bold uppercase cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Upload .dem</span>
@@ -663,7 +856,7 @@ export default function App() {
       </header>
 
       {/* Compact sub-nav on <xl screens */}
-      <div className="xl:hidden flex items-center gap-1 px-4 py-1.5 border-b border-cyan-500/15 bg-[#080f1a]/90 overflow-x-auto">
+      <div className="xl:hidden flex items-center gap-1.5 px-4 py-2 border-b-2 border-[#18181b]/20 bg-[#f0ece1] overflow-x-auto">
         {NAV_TABS.map(({ key, label, icon: Icon }) => {
           const active = activeNav === key
           return (
@@ -671,10 +864,10 @@ export default function App() {
               key={key}
               type="button"
               onClick={() => setActiveNav(key)}
-              className={`px-3 py-1.5 rounded inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-wider shrink-0 transition cursor-pointer ${
+              className={`px-3 py-1 rounded-md inline-flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase shrink-0 border-2 transition cursor-pointer ${
                 active
-                  ? 'bg-cyan-500/15 text-cyan-200 border border-cyan-400/50'
-                  : 'text-slate-400 border border-transparent hover:text-slate-200'
+                  ? 'bg-[#18181b] text-[#fffdf8] border-[#18181b]'
+                  : 'text-[#52525b] border-transparent hover:text-[#18181b]'
               }`}
             >
               <Icon className="w-3 h-3" />
@@ -688,6 +881,8 @@ export default function App() {
       <div className="flex-1 flex flex-col lg:flex-row min-w-0">
         <MatchSidebar
           matches={matches}
+          steamMatches={steamMatches}
+          leetifyMatches={leetifyMatches}
           selectedId={selectedMatchId}
           onSelect={handleSelectMatch}
           onDelete={handleDeleteMatch}
@@ -696,12 +891,12 @@ export default function App() {
 
         <main className="flex-1 min-w-0 p-4 lg:p-5 space-y-4">
           {error && (
-            <div className="rounded-lg border border-rose-500/50 bg-rose-950/40 px-4 py-3 text-xs text-rose-200 flex items-center justify-between gap-4">
+            <div className="rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] px-4 py-3 text-xs font-mono text-[#8f2418] flex items-center justify-between gap-4">
               <span>{error}</span>
               <button
                 type="button"
                 onClick={() => bootstrap(activeProfile.id, selectedMatchId)}
-                className="inline-flex items-center gap-1 text-rose-300 hover:text-white font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1 font-bold underline cursor-pointer"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 Retry
@@ -719,11 +914,13 @@ export default function App() {
             <SettingsView
               profile={activeProfile}
               rankTiers={rankTiers}
-              onProfileUpdated={(updated) =>
+              onProfileUpdated={(updated) => {
                 setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-              }
+                loadSyncedGames(updated)
+              }}
               onDeleteProfile={handleDeleteProfile}
               onMatchImported={handleUploaded}
+              onSteamMatchesChanged={setSteamMatches}
               onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
               onOpenWatcher={() => setUploadState({ open: true, tab: 'watcher' })}
               onOpenExternalStats={() => setActiveNav('external')}
@@ -731,25 +928,33 @@ export default function App() {
           ) : activeNav === 'external' ? (
             <ExternalStatsView
               profile={activeProfile}
-              onProfileUpdated={(updated) =>
+              onProfileUpdated={(updated) => {
                 setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-              }
+                loadSyncedGames(updated)
+              }}
               onOpenSettings={() => setActiveNav('settings')}
             />
           ) : activeNav === 'matches' ? (
             <MatchesTableView
               matches={matches}
+              steamMatches={steamMatches}
+              leetifyMatches={leetifyMatches}
               selectedId={selectedMatchId}
               onSelect={handleSelectMatch}
               onDelete={handleDeleteMatch}
               onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
+              onOpenSettings={() => setActiveNav('settings')}
             />
           ) : matches.length === 0 ? (
             <EmptyMatchUpload
               profile={activeProfile}
               rankTiers={rankTiers}
+              steamMatches={steamMatches}
+              leetifyMatches={leetifyMatches}
               onUploaded={handleUploaded}
               onOpenWatcher={() => setUploadState({ open: true, tab: 'watcher' })}
+              onOpenSettings={() => setActiveNav('settings')}
+              onCompanionConnected={handleCompanionConnected}
             />
           ) : activeNav === 'replay' ? (
             <Replay2DViewer
@@ -758,13 +963,12 @@ export default function App() {
             />
           ) : matchDetail && insights ? (
             <>
-              {/* Mobile Rank Tier Selector */}
-              <div className="md:hidden flex items-center justify-between gap-2 hud-panel px-3 py-2">
-                <span className="text-[11px] font-mono uppercase text-slate-400">Compare vs</span>
+              <div className="md:hidden flex items-center justify-between gap-2 drawful-card px-3 py-2">
+                <span className="text-[11px] font-mono font-bold uppercase text-[#52525b]">Compare vs</span>
                 <select
                   value={compareTier}
                   onChange={(e) => handleChangeTier(e.target.value)}
-                  className="rounded-lg bg-[#070d16] border border-cyan-500/35 px-2.5 py-1 text-xs text-slate-100"
+                  className="drawful-input px-2.5 py-1 text-xs font-mono"
                 >
                   {rankTiers.map((tier) => (
                     <option key={tier} value={tier}>
@@ -774,77 +978,73 @@ export default function App() {
                 </select>
               </div>
 
-              {/* Match Hero HUD Panel */}
-              <section className="hud-panel p-5">
+              {/* Match Hero Card */}
+              <section className="drawful-card p-5">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="space-y-2 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <h2 className="font-display text-3xl font-bold uppercase tracking-[0.06em] text-slate-100 leading-none">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <h2 className="font-display text-3xl text-[#18181b] leading-none">
                         {formatMapName(matchDetail.map_name)}
                       </h2>
-                      <span
-                        className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded border uppercase tracking-wider ${
-                          RESULT_BADGE[matchDetail.result] || RESULT_BADGE.TIE
-                        }`}
-                      >
+                      <span className={`text-[10.5px] ${RESULT_BADGE[matchDetail.result] || RESULT_BADGE.TIE}`}>
                         {matchDetail.result} {matchDetail.score_team}-{matchDetail.score_enemy}
                       </span>
-                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-orange-300 bg-orange-950/50 border border-orange-500/45 px-2.5 py-0.5 rounded">
+                      <span className="text-[10.5px] font-mono font-bold uppercase text-[#18181b] bg-[#fff3d1] border-2 border-[#18181b] px-2.5 py-0.5 rounded">
                         {matchDetail.total_rounds} Rounds
                       </span>
                     </div>
-                    <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
+                    <p className="text-xs font-mono text-[#3f3f46] leading-relaxed max-w-2xl">
                       {insights.summary}
                     </p>
                     <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10.5px] font-mono">
-                      <span className="px-2 py-0.5 rounded bg-[#070d16] border border-cyan-500/20 text-slate-400">
-                        Player: <strong className="text-slate-100">{matchDetail.focus_player_name}</strong>
+                      <span className="px-2 py-0.5 rounded bg-[#f6f4ee] border border-[#18181b]/30 text-[#52525b]">
+                        Player: <strong className="text-[#18181b]">{matchDetail.focus_player_name}</strong>
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-[#070d16] border border-cyan-500/20 text-slate-400">
-                        Played: <strong className="text-slate-100">{formatShortDate(matchDetail.played_at)}</strong>
+                      <span className="px-2 py-0.5 rounded bg-[#f6f4ee] border border-[#18181b]/30 text-[#52525b]">
+                        Played: <strong className="text-[#18181b]">{formatShortDate(matchDetail.played_at)}</strong>
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-[#070d16] border border-cyan-500/20 text-slate-400">
-                        Rank: <strong className="text-slate-100">{matchDetail.rank_tier}</strong>
+                      <span className="px-2 py-0.5 rounded bg-[#f6f4ee] border border-[#18181b]/30 text-[#52525b]">
+                        Rank: <strong className="text-[#18181b]">{matchDetail.rank_tier}</strong>
                       </span>
-                      <span className="px-2 py-0.5 rounded bg-[#070d16] border border-cyan-500/20 text-slate-400">
-                        Benchmarks: <strong className="text-cyan-300">{insights.total_benchmark_samples}</strong> ({insights.crowd_sample_count} crowd)
+                      <span className="px-2 py-0.5 rounded bg-[#f4fbf6] border border-[#22864b] text-[#1f7a44]">
+                        Pool: <strong>{insights.total_benchmark_samples}</strong> ({insights.crowd_sample_count} crowd)
                       </span>
                     </div>
                   </div>
 
-                  {/* 3 Tactical KPI Boxes */}
+                  {/* 3 Colored Pencil KPI Pills */}
                   <div className="flex items-center gap-3 shrink-0">
-                    {panelLoading && <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />}
+                    {panelLoading && <Loader2 className="w-4 h-4 animate-spin text-[#e6007e]" />}
                     <div className="grid grid-cols-3 gap-2.5 text-center">
-                      <div className="hud-card-cyan rounded-lg px-3.5 py-2.5 min-w-[96px]">
-                        <div className="text-[9.5px] font-mono uppercase tracking-wider text-slate-400">
-                          [ K/D/A ]
+                      <div className="drawful-pencil-pill bg-[#c86455] text-[#fffdf8] px-3.5 py-2.5 min-w-[96px]">
+                        <div className="text-[9.5px] font-mono font-bold uppercase opacity-90">
+                          K/D/A
                         </div>
-                        <div className="font-display text-xl font-bold text-slate-100 mt-1">
+                        <div className="font-display text-xl mt-1">
                           {matchDetail.kills}/{matchDetail.deaths}/{matchDetail.assists}
                         </div>
                       </div>
-                      <div className="hud-card-cyan rounded-lg px-3.5 py-2.5 min-w-[88px]">
-                        <div className="text-[9.5px] font-mono uppercase tracking-wider text-slate-400">
-                          [ ADR ]
+                      <div className="drawful-pencil-pill bg-[#cc6d84] text-[#fffdf8] px-3.5 py-2.5 min-w-[88px]">
+                        <div className="text-[9.5px] font-mono font-bold uppercase opacity-90">
+                          ADR
                         </div>
-                        <div className="font-display text-xl font-bold text-cyan-300 mt-1">
+                        <div className="font-display text-xl mt-1">
                           {matchDetail.adr.toFixed(1)}
                         </div>
                       </div>
-                      <div className="hud-card-orange rounded-lg px-3.5 py-2.5 min-w-[96px]">
-                        <div className="text-[9.5px] font-mono uppercase tracking-wider text-orange-200/80">
-                          [ Overall ]
+                      <div className="drawful-pencil-pill bg-[#c99a32] text-[#18181b] px-3.5 py-2.5 min-w-[96px]">
+                        <div className="text-[9.5px] font-mono font-bold uppercase opacity-80">
+                          Overall
                         </div>
-                        <div className="font-display text-xl font-bold text-orange-400 mt-1 leading-none">
+                        <div className="font-display text-xl mt-1 leading-none">
                           {insights.overall_percentile.toFixed(0)}
-                          <span className="text-xs font-mono font-normal ml-0.5">
+                          <span className="text-xs font-mono font-bold ml-0.5">
                             {ordinalSuffix(insights.overall_percentile)}
                           </span>
                         </div>
-                        <div className="mt-1.5 h-1.5 w-full rounded-[1px] bg-orange-950/70 overflow-hidden">
+                        <div className="mt-1.5 h-1.5 w-full rounded-[1px] bg-[#18181b]/20 overflow-hidden">
                           <div
-                            className="h-full bg-orange-500 shadow-[0_0_8px_rgba(249,115,22,0.65)]"
+                            className="h-full bg-[#18181b]"
                             style={{ width: `${Math.max(5, Math.min(99, insights.overall_percentile))}%` }}
                           />
                         </div>
@@ -867,7 +1067,7 @@ export default function App() {
                 />
               </div>
 
-              {/* Coaching Cards (shown on Dashboard) */}
+              {/* Coaching Cards */}
               {activeNav === 'dashboard' && (
                 <CoachingCards
                   strengths={insights.strengths}
@@ -875,12 +1075,12 @@ export default function App() {
                 />
               )}
 
-              {/* Stat Breakdown + 10-Player Scoreboard */}
+              {/* Stat Breakdown + Scoreboard */}
               <MatchDetailsTabs insights={insights} matchDetail={matchDetail} />
             </>
           ) : (
             <div className="h-[40vh] flex items-center justify-center">
-              <Loader2 className="w-5 h-5 animate-spin text-cyan-400" />
+              <Loader2 className="w-5 h-5 animate-spin text-[#e6007e]" />
             </div>
           )}
         </main>

@@ -2,19 +2,30 @@ import { useRef, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
   FileCode2,
   FolderOpen,
   FolderSync,
+  Globe,
   Loader2,
+  PlugZap,
+  Settings,
+  Upload,
   UploadCloud,
 } from 'lucide-react'
-import { api } from '../api'
+import { api, formatMapName, getCustomBackendUrl, isBrowserMode, probeLocalCompanion } from '../api'
+
+const OWL_URL = `${import.meta.env.BASE_URL}assets/drawful/mascot-owl-cs2.png`
 
 export default function EmptyMatchUpload({
   profile,
   rankTiers,
+  steamMatches = [],
+  leetifyMatches = [],
   onUploaded,
   onOpenWatcher,
+  onOpenSettings,
+  onCompanionConnected,
 }) {
   const [file, setFile] = useState(null)
   const [dragActive, setDragActive] = useState(false)
@@ -23,7 +34,15 @@ export default function EmptyMatchUpload({
   const [parseProgress, setParseProgress] = useState(null)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
+  const [probing, setProbing] = useState(false)
+  const [probeMsg, setProbeMsg] = useState('')
   const fileInputRef = useRef(null)
+
+  const hasSteamCreds = Boolean(
+    profile?.steam_auth_code && profile?.last_share_code && profile?.steam_api_key,
+  )
+  const needsCompanion = isBrowserMode() && !getCustomBackendUrl() && hasSteamCreds
+  const hasSyncedGames = steamMatches.length > 0 || leetifyMatches.length > 0
 
   const handleFilePick = (selected) => {
     if (!selected) return
@@ -78,32 +97,179 @@ export default function EmptyMatchUpload({
     }
   }
 
+  const handleProbeCompanion = async () => {
+    setProbing(true)
+    setProbeMsg('')
+    setError('')
+    const res = await probeLocalCompanion('http://127.0.0.1:8000')
+    setProbing(false)
+    if (res.ok) {
+      setProbeMsg(`Connected to local companion (${res.url})! Syncing your Steam games...`)
+      if (onCompanionConnected) await onCompanionConnected()
+    } else {
+      setError(res.error)
+    }
+  }
+
   return (
-    <div className="max-w-2xl mx-auto py-8 lg:py-12 space-y-6">
-      <div className="text-center space-y-2.5">
-        <div className="inline-flex items-center gap-2 rounded border border-cyan-500/40 bg-cyan-950/50 px-3 py-1 text-[10px] font-mono uppercase tracking-[0.12em] text-cyan-300">
-          <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 shadow-[0_0_6px_#22d3ee]" />
-          Profile Ready · {profile.display_name}
+    <div className="max-w-3xl mx-auto py-4 lg:py-8 space-y-6">
+      {/* Mascot Hero Header */}
+      <div className="text-center space-y-2">
+        <img
+          src={OWL_URL}
+          alt="CS2 Replay Coach owl mascot"
+          className="w-36 h-36 mx-auto object-contain ink-blend select-none"
+        />
+        <div>
+          <span className="drawful-stamp drawful-stamp-green text-[10px]">
+            Profile Ready · {profile.display_name}
+          </span>
         </div>
-        <h2 className="font-display text-3xl font-bold uppercase tracking-[0.06em] text-slate-100">
-          Upload Your First CS2 Demo
+        <h2 className="font-display text-3xl text-[#18181b] tracking-wide">
+          Drop Your First CS2 <span className="text-[#e6007e]">.dem</span>
         </h2>
-        <p className="text-sm text-slate-400 max-w-lg mx-auto leading-relaxed">
-          Drop a <code className="text-cyan-300">.dem</code> replay below to generate your 8 tactical KPIs, rank percentiles, radar polygon, and coaching breakdown.
+        <p className="text-sm font-mono text-[#52525b] max-w-xl mx-auto leading-relaxed">
+          Upload a replay below to sketch your 8 KPIs, rank percentiles, radar polygon, and deterministic coaching tips.
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="hud-panel p-6 space-y-5">
+      {/* Browser CORS Notice + 1-Click Companion Check */}
+      {needsCompanion && (
+        <div className="drawful-card-magenta p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1 text-xs font-mono text-[#18181b]">
+            <p className="font-display text-sm text-[#e6007e]">
+              Want Auto-Fetched Steam Match History?
+            </p>
+            <p className="text-[#52525b] leading-relaxed">
+              GitHub Pages can&apos;t call Valve&apos;s API directly (browser CORS). Run <code className="font-bold text-[#18181b]">Start-CS2ReplayCoach.bat</code> locally and click Check Companion to pull all your games.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleProbeCompanion}
+              disabled={probing}
+              className="drawful-btn-magenta px-3.5 py-2 font-mono text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {probing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlugZap className="w-3.5 h-3.5" />}
+              Check Local Companion
+            </button>
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="drawful-btn-paper px-3 py-2 font-mono text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                Settings
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {probeMsg && (
+        <div className="drawful-card-green px-4 py-3 flex items-center gap-2 text-xs font-mono text-[#1f7a44]">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{probeMsg}</span>
+        </div>
+      )}
+
+      {/* Synced Steam & Leetify Games Strip */}
+      {hasSyncedGames && (
+        <section className="drawful-card-gold p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-display text-base text-[#18181b]">
+              Your Synced Games ({steamMatches.length + leetifyMatches.length})
+            </h3>
+            <span className="drawful-stamp drawful-stamp-green text-[9.5px]">
+              Ready to Download
+            </span>
+          </div>
+          <p className="text-xs font-mono text-[#52525b]">
+            Download a match in CS2 below, then drop the saved <code className="font-bold text-[#e6007e]">.dem</code> file into the box underneath to unlock full 2D replay &amp; coaching.
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {steamMatches.map((sm) => (
+              <div
+                key={`empty-sm-${sm.id}`}
+                className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b] p-3 flex flex-col justify-between gap-2"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10px] font-bold uppercase text-[#e6007e]">
+                      Steam Share Code
+                    </span>
+                    <span className="font-mono text-[9.5px] text-[#52525b]">
+                      ID {sm.match_id_decoded || '—'}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[11px] font-bold text-[#18181b] mt-1 break-all">
+                    {sm.share_code}
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  {sm.steam_launch_url && (
+                    <a
+                      href={sm.steam_launch_url}
+                      className="flex-1 drawful-btn-paper px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1"
+                    >
+                      <Download className="w-3 h-3" />
+                      Download in CS2
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="drawful-btn-ink px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    Pick .dem
+                  </button>
+                </div>
+              </div>
+            ))}
+
+            {leetifyMatches.slice(0, 6).map((rm, idx) => (
+              <div
+                key={`empty-lf-${rm.id || idx}`}
+                className="rounded-lg bg-[#f4fbf6] border-2 border-[#18181b] p-3 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <div className="font-display text-sm text-[#18181b] flex items-center gap-1.5 truncate">
+                    <Globe className="w-3.5 h-3.5 text-[#22864b] shrink-0" />
+                    {formatMapName(rm.map_name || rm.map || 'CS2 Match')}
+                  </div>
+                  <div className="text-[10.5px] font-mono text-[#52525b] truncate">
+                    {rm.outcome || rm.result || 'Recent'} · {rm.data_source || rm.dataSource || 'Leetify'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="drawful-btn-paper px-2.5 py-1 text-[10px] font-mono font-bold uppercase shrink-0 cursor-pointer"
+                >
+                  Upload .dem
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Drag & Drop Form */}
+      <form onSubmit={handleSubmit} className="drawful-card p-6 space-y-5">
         {error && (
-          <div className="flex items-start gap-2 rounded-lg border border-rose-500/50 bg-rose-950/40 p-3 text-xs text-rose-200">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+          <div className="flex items-start gap-2 rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] p-3 text-xs font-mono text-[#8f2418]">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#b43c2c]" />
             <span>{error}</span>
           </div>
         )}
 
         {successMsg && (
-          <div className="flex items-start gap-2 rounded-lg border border-emerald-500/50 bg-emerald-950/40 p-3 text-xs text-emerald-200">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+          <div className="flex items-start gap-2 rounded-lg border-2 border-[#22864b] bg-[#f4fbf6] p-3 text-xs font-mono text-[#1f7a44]">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#22864b]" />
             <span>{successMsg}</span>
           </div>
         )}
@@ -114,12 +280,12 @@ export default function EmptyMatchUpload({
           onDragLeave={() => setDragActive(false)}
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
-          className={`hud-radar-frame rounded-xl border-2 border-dashed p-10 text-center transition cursor-pointer ${
+          className={`rounded-xl border-2 border-dashed p-9 text-center transition cursor-pointer ${
             dragActive
-              ? 'border-cyan-300 bg-cyan-500/15 shadow-[0_0_24px_rgba(34,211,238,0.2)]'
+              ? 'border-[#e6007e] bg-[#fff0f7]'
               : file
-              ? 'border-emerald-400/70 bg-emerald-500/10'
-              : 'border-cyan-500/35 hover:border-cyan-400/70 hover:bg-cyan-500/5'
+              ? 'border-[#22864b] bg-[#f4fbf6]'
+              : 'border-[#18181b]/45 bg-[#f9f7f2] hover:border-[#e6007e] hover:bg-[#fff7fb]'
           }`}
         >
           <input
@@ -132,22 +298,22 @@ export default function EmptyMatchUpload({
           />
           {file ? (
             <div className="space-y-1.5">
-              <FileCode2 className="w-10 h-10 mx-auto text-emerald-400" />
-              <p className="font-display text-base font-bold text-emerald-200 break-all">{file.name}</p>
-              <p className="text-xs text-slate-400 font-mono">
+              <FileCode2 className="w-10 h-10 mx-auto text-[#22864b]" />
+              <p className="font-display text-base text-[#18181b] break-all">{file.name}</p>
+              <p className="text-xs text-[#52525b] font-mono">
                 {(file.size / (1024 * 1024)).toFixed(2)} MB · Click to swap .dem
               </p>
             </div>
           ) : (
             <div className="space-y-2.5">
-              <div className="w-12 h-12 rounded-xl bg-cyan-500/15 border border-cyan-400/45 flex items-center justify-center mx-auto shadow-[0_0_16px_rgba(34,211,238,0.18)]">
-                <UploadCloud className="w-6 h-6 text-cyan-300" />
+              <div className="w-12 h-12 rounded-lg bg-[#fffdf8] border-2 border-[#18181b] shadow-[3px_3px_0_#e6007e] flex items-center justify-center mx-auto">
+                <UploadCloud className="w-6 h-6 text-[#e6007e]" />
               </div>
-              <p className="font-display text-base font-bold uppercase tracking-wide text-slate-100">
-                Drag and drop a CS2 <code className="text-cyan-300">.dem</code> file here
+              <p className="font-display text-lg text-[#18181b]">
+                Drag &amp; drop a CS2 <code className="text-[#e6007e]">.dem</code> file here
               </p>
-              <p className="text-xs text-slate-400">
-                or <span className="text-cyan-300 underline font-medium">browse your computer</span>
+              <p className="text-xs font-mono text-[#52525b]">
+                or <span className="text-[#18181b] underline font-bold">browse your computer</span>
               </p>
             </div>
           )}
@@ -155,13 +321,13 @@ export default function EmptyMatchUpload({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
               Match Rank Tier
             </span>
             <select
               value={rankTier}
               onChange={(e) => setRankTier(e.target.value)}
-              className="mt-1.5 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none cursor-pointer"
+              className="drawful-input mt-1.5 w-full px-3 py-2 text-xs font-mono cursor-pointer"
             >
               {rankTiers.map((tier) => (
                 <option key={tier} value={tier}>
@@ -171,14 +337,14 @@ export default function EmptyMatchUpload({
             </select>
           </label>
 
-          <div className="rounded-lg bg-[#070d16] border border-cyan-500/25 px-3.5 py-2 flex flex-col justify-center">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-500">
-              [ Matching Player ]
+          <div className="rounded-md bg-[#f6f4ee] border-2 border-[#18181b] px-3.5 py-2 flex flex-col justify-center">
+            <span className="text-[10px] font-mono uppercase tracking-wider text-[#52525b]">
+              Matching Player
             </span>
-            <span className="text-xs font-display font-bold text-cyan-200 mt-0.5 truncate">
+            <span className="text-sm font-display text-[#18181b] mt-0.5 truncate">
               {profile.display_name}
               {profile.steam_id && (
-                <span className="text-slate-400 font-mono font-normal ml-1.5">({profile.steam_id})</span>
+                <span className="text-[#52525b] font-mono text-[11px] ml-1.5">({profile.steam_id})</span>
               )}
             </span>
           </div>
@@ -188,7 +354,7 @@ export default function EmptyMatchUpload({
           <button
             type="button"
             onClick={onOpenWatcher}
-            className="inline-flex items-center gap-1.5 text-xs font-mono text-slate-300 hover:text-cyan-300 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-[#52525b] hover:text-[#e6007e] underline transition cursor-pointer"
           >
             <FolderSync className="w-3.5 h-3.5" />
             Watch CS2 replays folder
@@ -197,7 +363,7 @@ export default function EmptyMatchUpload({
           <button
             type="submit"
             disabled={submitting || !file}
-            className="hud-btn-orange inline-flex items-center gap-2 px-5 py-2.5 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed font-display text-xs font-bold uppercase tracking-[0.1em] cursor-pointer"
+            className="drawful-btn-ink inline-flex items-center gap-2 px-5 py-2.5 disabled:opacity-45 disabled:cursor-not-allowed font-mono text-xs font-bold uppercase tracking-wider cursor-pointer"
           >
             {submitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             {submitting
@@ -209,17 +375,17 @@ export default function EmptyMatchUpload({
         </div>
       </form>
 
-      <div className="rounded-lg bg-[#0a121f]/90 border border-cyan-500/20 p-4 flex items-start gap-3 text-xs text-slate-400">
-        <FolderOpen className="w-4 h-4 shrink-0 text-cyan-400 mt-0.5" />
+      <div className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b] p-4 flex items-start gap-3 text-xs text-[#52525b]">
+        <FolderOpen className="w-4 h-4 shrink-0 text-[#c99a32] mt-0.5" />
         <div className="space-y-1 min-w-0">
-          <p className="font-display font-bold uppercase tracking-wider text-slate-200 text-[11px]">
+          <p className="font-display text-sm text-[#18181b]">
             Where to find your CS2 demo files
           </p>
-          <p className="font-mono text-[10.5px] text-cyan-300/90 overflow-x-auto whitespace-nowrap pb-0.5">
+          <p className="font-mono text-[10.5px] text-[#e6007e] overflow-x-auto whitespace-nowrap pb-0.5">
             C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\replays
           </p>
-          <p className="text-[11px] text-slate-500">
-            In CS2, open <strong className="text-slate-300">Watch → Your Matches</strong> and click Download. Every uploaded match anonymously folds the other 9 lobby players into your rank benchmarks.
+          <p className="text-[11px] font-mono">
+            In CS2, open <strong className="text-[#18181b]">Watch → Your Matches</strong> and click Download. Every upload also anonymously adds the 9 other lobby players to your rank benchmarks.
           </p>
         </div>
       </div>

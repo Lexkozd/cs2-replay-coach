@@ -164,6 +164,47 @@ def test_steam_sync_and_external_stats_endpoints(client, monkeypatch):
     client.delete(f"/api/steam/matches/{sm_id}")
 
 
+def test_profile_with_share_code_and_sync_preserves_starting_code(client, monkeypatch):
+    alt_code = "CSGO-O4J4E-z7P2A-334aF-9bKqB-x6zQN"
+    res = client.post(
+        "/api/profiles",
+        json={
+            "display_name": "AutoSyncPlayer",
+            "steam_id": "76561198000000099",
+            "rank_tier": "10k-15k (Blue)",
+            "steam_auth_code": "AUTH-AUTO-999",
+            "last_share_code": f"steam://rungame/730/76561202255233023/+csgo_download_match%20{alt_code}",
+            "steam_api_key": "STEAM-KEY-999",
+        },
+    )
+    assert res.status_code == 200
+    p = res.json()
+    assert p["last_share_code"] == alt_code
+
+    # Starting share code must appear immediately without needing a separate manual add
+    initial_matches = client.get("/api/steam/matches", params={"profile_id": p["id"]}).json()
+    assert len(initial_matches) == 1
+    assert initial_matches[0]["share_code"] == alt_code
+
+    # Delete it and verify sync-matches re-adds the starting share code even when Valve returns 0 newer codes
+    client.delete(f"/api/steam/matches/{initial_matches[0]['id']}")
+    assert client.get("/api/steam/matches", params={"profile_id": p["id"]}).json() == []
+
+    monkeypatch.setattr(main_mod, "sync_steam_matches", lambda sid, auth, last, key: [])
+    sync_res = client.post(
+        "/api/steam/sync-matches",
+        json={"profile_id": p["id"]},
+    )
+    assert sync_res.status_code == 200
+    sync_data = sync_res.json()
+    assert sync_data["added"] == 1
+    assert sync_data["starting_code_decoded"]["share_code"] == alt_code
+    assert len(sync_data["matches"]) == 1
+    assert sync_data["matches"][0]["share_code"] == alt_code
+
+    client.delete(f"/api/profiles/{p['id']}")
+
+
 def test_upload_rejects_json_and_invalid_dem(client):
     profile = client.get("/api/profiles").json()[0]
     res_json = client.post(

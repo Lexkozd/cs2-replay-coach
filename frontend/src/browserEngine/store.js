@@ -122,6 +122,44 @@ function updateCrowdsourcedBenchmarks(state, rankTier, players) {
   return nNew
 }
 
+const SHARE_CODE_EXTRACT_RE = /CSGO-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}/i
+
+function extractShareCode(raw) {
+  const text = String(raw || '').trim()
+  const match = text.match(SHARE_CODE_EXTRACT_RE)
+  return match ? match[0] : text
+}
+
+function ensureSteamMatchRecord(state, profileId, rawCode) {
+  const cleaned = extractShareCode(rawCode)
+  if (!cleaned) return null
+  let decoded
+  try {
+    decoded = decodeShareCode(cleaned)
+  } catch {
+    return null
+  }
+  const existing = state.steamMatches.find(
+    (sm) => sm.profile_id === Number(profileId) && sm.share_code === decoded.share_code,
+  )
+  if (existing) return existing
+  const record = {
+    id: state.nextSteamMatchId++,
+    profile_id: Number(profileId),
+    share_code: decoded.share_code,
+    match_id_decoded: decoded.match_id,
+    outcome_id_decoded: decoded.outcome_id,
+    token_decoded: decoded.token,
+    steam_launch_url: decoded.steam_launch_url,
+    status: 'DISCOVERED',
+    demo_url: '',
+    linked_match_id: null,
+    discovered_at: new Date().toISOString(),
+  }
+  state.steamMatches.push(record)
+  return record
+}
+
 export const browserStore = {
   async getHealth() {
     return {
@@ -151,13 +189,14 @@ export const browserStore = {
     if (!RANK_TIERS.includes(rank_tier)) throw new Error('Invalid rank tier.')
     const state = loadState()
     const now = new Date().toISOString()
+    const cleanedShareCode = extractShareCode(last_share_code)
     const profile = {
       id: state.nextProfileId++,
       display_name: cleaned,
       steam_id: String(steam_id || '').trim(),
       rank_tier,
       steam_auth_code: String(steam_auth_code || '').trim(),
-      last_share_code: String(last_share_code || '').trim(),
+      last_share_code: cleanedShareCode,
       steam_api_key: String(steam_api_key || '').trim(),
       leetify_api_key: String(leetify_api_key || '').trim(),
       csstats_snapshot: null,
@@ -165,6 +204,9 @@ export const browserStore = {
       updated_at: now,
     }
     state.profiles.push(profile)
+    if (cleanedShareCode) {
+      ensureSteamMatchRecord(state, profile.id, cleanedShareCode)
+    }
     saveState(state)
     return serializeProfile(state, profile)
   },
@@ -184,7 +226,13 @@ export const browserStore = {
       profile.rank_tier = updates.rank_tier
     }
     if (updates.steam_auth_code !== undefined) profile.steam_auth_code = String(updates.steam_auth_code).trim()
-    if (updates.last_share_code !== undefined) profile.last_share_code = String(updates.last_share_code).trim()
+    if (updates.last_share_code !== undefined) {
+      const cleanedShareCode = extractShareCode(updates.last_share_code)
+      profile.last_share_code = cleanedShareCode
+      if (cleanedShareCode) {
+        ensureSteamMatchRecord(state, profile.id, cleanedShareCode)
+      }
+    }
     if (updates.steam_api_key !== undefined) profile.steam_api_key = String(updates.steam_api_key).trim()
     if (updates.leetify_api_key !== undefined) profile.leetify_api_key = String(updates.leetify_api_key).trim()
     if (updates.csstats_snapshot !== undefined) profile.csstats_snapshot = updates.csstats_snapshot

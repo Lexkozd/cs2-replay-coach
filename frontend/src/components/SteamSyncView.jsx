@@ -7,26 +7,27 @@ import {
   KeyRound,
   Link2,
   Loader2,
+  PlugZap,
   Plus,
   RefreshCw,
   Trash2,
   Upload,
 } from 'lucide-react'
-import { api, getCustomBackendUrl, isBrowserMode, setCustomBackendUrl } from '../api'
-
-const SHARE_CODE_EXTRACT_RE = /CSGO-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}/i
-
-function extractShareCode(raw) {
-  const text = String(raw || '').trim()
-  const match = text.match(SHARE_CODE_EXTRACT_RE)
-  return match ? match[0] : text
-}
+import {
+  api,
+  extractShareCode,
+  getCustomBackendUrl,
+  isBrowserMode,
+  probeLocalCompanion,
+  setCustomBackendUrl,
+} from '../api'
 
 export default function SteamSyncView({
   profile,
   rankTiers,
   onProfileUpdated,
   onMatchImported,
+  onSteamMatchesChanged,
   onOpenUpload,
 }) {
   const [steamId, setSteamId] = useState(profile?.steam_id || '')
@@ -56,15 +57,32 @@ export default function SteamSyncView({
     if (!profile?.id) return
     try {
       const list = await api.getSteamMatches(profile.id)
-      setSteamMatches(Array.isArray(list) ? list : [])
+      const arr = Array.isArray(list) ? list : []
+      setSteamMatches(arr)
+      if (onSteamMatchesChanged) onSteamMatchesChanged(arr)
     } catch {
       setSteamMatches([])
     }
-  }, [profile?.id])
+  }, [profile?.id, onSteamMatchesChanged])
 
   useEffect(() => {
     loadMatches()
   }, [loadMatches])
+
+  const handleProbeCompanion = async () => {
+    setBusy('probe')
+    setError('')
+    setNotice('')
+    const target = companionUrl.trim() || 'http://127.0.0.1:8000'
+    const res = await probeLocalCompanion(target)
+    setBusy('')
+    if (res.ok) {
+      setCompanionUrl(res.url)
+      setNotice(`Connected to local companion backend at ${res.url}! You can now click Sync Match History.`)
+    } else {
+      setError(res.error)
+    }
+  }
 
   const handleSaveCredentials = async () => {
     setBusy('save')
@@ -81,7 +99,8 @@ export default function SteamSyncView({
         steam_api_key: apiKey,
       })
       onProfileUpdated(updated)
-      setNotice('Steam CS2 credentials saved to your profile.')
+      await loadMatches()
+      setNotice('Steam CS2 credentials saved (and share code decoded into your list).')
     } catch (err) {
       setError(err.message || 'Could not save credentials.')
     } finally {
@@ -104,8 +123,12 @@ export default function SteamSyncView({
         last_share_code: cleanedCode,
         api_key: apiKey,
       })
-      setSteamMatches(res.matches || [])
-      setNotice(`Steam sync complete: discovered ${res.added} new match share code${res.added === 1 ? '' : 's'}.`)
+      const list = res.matches || []
+      setSteamMatches(list)
+      if (onSteamMatchesChanged) onSteamMatchesChanged(list)
+      setNotice(
+        `Steam sync complete: added ${res.added} match share code${res.added === 1 ? '' : 's'} (${list.length} total tracked).`,
+      )
       const refreshedProfiles = await api.getProfiles()
       const updated = refreshedProfiles.find((p) => p.id === profile.id)
       if (updated) onProfileUpdated(updated)
@@ -173,78 +196,76 @@ export default function SteamSyncView({
 
   return (
     <div className="space-y-4">
-      {/* Credentials Card */}
-      <section className="hud-panel p-5 space-y-4">
+      <section className="drawful-card p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-slate-100 flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-cyan-400" />
+            <h2 className="font-display text-lg text-[#18181b] flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-[#e6007e]" />
               Steam CS2 Match Sync &amp; Credentials
             </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-              Follow the 4 numbered links below to connect Valve&apos;s official CS2 Match Auth API and track all your matches.
+            <p className="text-xs font-mono text-[#52525b] mt-1 max-w-2xl">
+              Follow the 4 numbered links below. Tip: use the share link of your <strong className="text-[#e6007e]">oldest visible match</strong> so Valve walks forward across all newer matches!
             </p>
           </div>
-          <div className="flex flex-wrap gap-2 text-[10px] font-mono">
+          <div className="flex flex-wrap gap-1.5 text-[10px] font-mono font-bold">
             <a
               href="https://store.steampowered.com/account/"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-700 bg-[#070d16] text-slate-200 hover:border-cyan-400"
+              className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
             >
-              1. Find SteamID64 <ExternalLink className="w-3 h-3" />
+              1. SteamID64 <ExternalLink className="w-3 h-3" />
             </a>
             <a
               href="https://help.steampowered.com/en/wizard/HelpWithGameIssue/?appid=730&issueid=128"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-cyan-500/35 bg-[#070d16] text-cyan-300 hover:border-cyan-400"
+              className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
             >
-              2. Get Auth Code <ExternalLink className="w-3 h-3" />
+              2. Auth Code <ExternalLink className="w-3 h-3" />
             </a>
             <a
               href="https://steamcommunity.com/dev/apikey"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-cyan-500/35 bg-[#070d16] text-cyan-300 hover:border-cyan-400"
+              className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
             >
-              4. Get API Key <ExternalLink className="w-3 h-3" />
+              4. API Key <ExternalLink className="w-3 h-3" />
             </a>
           </div>
         </div>
 
-        {/* Concise numbered checklist */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[10.5px] text-slate-400 font-mono">
-          <div className="rounded bg-[#070d16] border border-cyan-500/15 px-2.5 py-2">
-            <strong className="text-cyan-300">1.</strong> Steam Account Details → copy 17-digit ID
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[10.5px] text-[#3f3f46] font-mono">
+          <div className="rounded-md bg-[#f6f4ee] border border-[#18181b]/30 px-2.5 py-2">
+            <strong className="text-[#e6007e]">1.</strong> Account Details → 17-digit ID
           </div>
-          <div className="rounded bg-[#070d16] border border-cyan-500/15 px-2.5 py-2">
-            <strong className="text-cyan-300">2.</strong> Match History page → copy Auth Code
+          <div className="rounded-md bg-[#f6f4ee] border border-[#18181b]/30 px-2.5 py-2">
+            <strong className="text-[#e6007e]">2.</strong> Match History → Auth Code
           </div>
-          <div className="rounded bg-[#070d16] border border-cyan-500/15 px-2.5 py-2">
-            <strong className="text-cyan-300">3.</strong> CS2 Watch → Copy Share Link (auto-parsed)
+          <div className="rounded-md bg-[#fffbf0] border border-[#c99a32] px-2.5 py-2">
+            <strong className="text-[#e6007e]">3.</strong> Oldest visible match share link
           </div>
-          <div className="rounded bg-[#070d16] border border-cyan-500/15 px-2.5 py-2">
-            <strong className="text-cyan-300">4.</strong> Steam API Key → enter <code className="text-slate-200">localhost</code>
+          <div className="rounded-md bg-[#f6f4ee] border border-[#18181b]/30 px-2.5 py-2">
+            <strong className="text-[#e6007e]">4.</strong> Steam API Key (<code className="font-bold">localhost</code>)
           </div>
         </div>
 
         {error && (
-          <div className="flex items-start gap-2 rounded-lg border border-rose-500/50 bg-rose-950/40 p-3 text-xs text-rose-200">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+          <div className="flex items-start gap-2 rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] p-3 text-xs font-mono text-[#8f2418]">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#b43c2c]" />
             <span>{error}</span>
           </div>
         )}
         {notice && (
-          <div className="flex items-start gap-2 rounded-lg border border-emerald-500/50 bg-emerald-950/40 p-3 text-xs text-emerald-200">
-            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+          <div className="flex items-start gap-2 rounded-lg border-2 border-[#22864b] bg-[#f4fbf6] p-3 text-xs font-mono text-[#1f7a44]">
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#22864b]" />
             <span>{notice}</span>
           </div>
         )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
               1. SteamID64
             </span>
             <input
@@ -252,11 +273,11 @@ export default function SteamSyncView({
               value={steamId}
               onChange={(e) => setSteamId(e.target.value)}
               placeholder="76561198000000000"
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
               2. CS2 Match Authentication Code
             </span>
             <input
@@ -264,23 +285,23 @@ export default function SteamSyncView({
               value={authCode}
               onChange={(e) => setAuthCode(e.target.value)}
               placeholder="XXXX-XXXXX-XXXX"
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
-              3. Last Known Share Code (CSGO-... or steam:// link)
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
+              3. Oldest Visible Match Share Code
             </span>
             <input
               type="text"
               value={lastShareCode}
               onChange={(e) => setLastShareCode(extractShareCode(e.target.value))}
               placeholder="CSGO-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx"
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
               4. Steam Web API Key
             </span>
             <input
@@ -288,25 +309,35 @@ export default function SteamSyncView({
               value={apiKey}
               onChange={(e) => setApiKey(e.target.value)}
               placeholder="32-char Steam Web API key"
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
         </div>
 
         {isBrowserMode() && (
-          <div className="rounded-lg bg-[#070d16] border border-cyan-500/20 p-3 flex flex-col sm:flex-row sm:items-center gap-3">
-            <div className="flex-1 text-[11px] text-slate-400">
-              <strong className="text-cyan-300 font-mono uppercase text-[10px]">Optional Companion Backend:</strong>{' '}
-              Valve&apos;s Steam API blocks browser CORS. To sync directly from GitHub Pages, run{' '}
-              <code className="text-slate-200">Start-CS2ReplayCoach.bat</code> locally and enter its URL here.
+          <div className="rounded-lg bg-[#fff7fb] border-2 border-[#e6007e] p-3.5 flex flex-col lg:flex-row lg:items-center gap-3">
+            <div className="flex-1 text-[11px] font-mono text-[#3f3f46]">
+              <strong className="text-[#e6007e] uppercase">Companion Backend (for CORS):</strong>{' '}
+              Run <code className="font-bold text-[#18181b]">Start-CS2ReplayCoach.bat</code> locally so GitHub Pages can pull your full Valve match list.
             </div>
-            <input
-              type="text"
-              value={companionUrl}
-              onChange={(e) => setCompanionUrl(e.target.value)}
-              placeholder="http://127.0.0.1:8000"
-              className="w-full sm:w-56 rounded-lg bg-[#0b1320] border border-cyan-500/30 px-3 py-1.5 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={companionUrl}
+                onChange={(e) => setCompanionUrl(e.target.value)}
+                placeholder="http://127.0.0.1:8000"
+                className="drawful-input w-full sm:w-52 px-3 py-1.5 text-xs font-mono"
+              />
+              <button
+                type="button"
+                onClick={handleProbeCompanion}
+                disabled={busy !== ''}
+                className="drawful-btn-magenta px-3 py-1.5 font-mono text-[11px] font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
+              >
+                {busy === 'probe' ? <Loader2 className="w-3 h-3 animate-spin" /> : <PlugZap className="w-3 h-3" />}
+                Check Local
+              </button>
+            </div>
           </div>
         )}
 
@@ -315,7 +346,7 @@ export default function SteamSyncView({
             type="button"
             onClick={handleSaveCredentials}
             disabled={busy !== ''}
-            className="hud-btn-cyan px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+            className="drawful-btn-paper px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
           >
             {busy === 'save' && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
             Save Credentials
@@ -324,7 +355,7 @@ export default function SteamSyncView({
             type="button"
             onClick={handleSync}
             disabled={busy !== ''}
-            className="hud-btn-orange px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+            className="drawful-btn-ink px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
           >
             {busy === 'sync' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
             Sync Match History
@@ -332,15 +363,14 @@ export default function SteamSyncView({
         </div>
       </section>
 
-      {/* Quick Tools: Add Share Code + Direct URL Download */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <form onSubmit={handleAddShareCode} className="hud-panel p-5 space-y-3">
-          <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-slate-100 flex items-center gap-2">
-            <Plus className="w-4 h-4 text-cyan-400" />
+        <form onSubmit={handleAddShareCode} className="drawful-card p-5 space-y-3">
+          <h3 className="font-display text-base text-[#18181b] flex items-center gap-2">
+            <Plus className="w-4 h-4 text-[#e6007e]" />
             Decode &amp; Track Share Code
           </h3>
-          <p className="text-xs text-slate-400">
-            Paste a CS2 <code className="text-cyan-300">CSGO-...</code> code or full <code className="text-cyan-300">steam://</code> link to decode it and generate a 1-click download launcher.
+          <p className="text-xs font-mono text-[#52525b]">
+            Paste a CS2 <code className="text-[#e6007e] font-bold">CSGO-...</code> code or full <code className="font-bold">steam://</code> link to decode it instantly.
           </p>
           <div className="flex gap-2">
             <input
@@ -348,25 +378,25 @@ export default function SteamSyncView({
               value={newShareCode}
               onChange={(e) => setNewShareCode(extractShareCode(e.target.value))}
               placeholder="CSGO-xxxxx-xxxxx-xxxxx-xxxxx-xxxxx"
-              className="flex-1 rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input flex-1 px-3 py-2 text-xs font-mono"
             />
             <button
               type="submit"
               disabled={busy !== '' || !newShareCode.trim()}
-              className="hud-btn-cyan px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer"
+              className="drawful-btn-ink px-4 py-2 font-mono text-xs font-bold uppercase disabled:opacity-45 cursor-pointer"
             >
               Add
             </button>
           </div>
         </form>
 
-        <form onSubmit={handleDownloadAnalyze} className="hud-panel p-5 space-y-3">
-          <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-slate-100 flex items-center gap-2">
-            <Link2 className="w-4 h-4 text-orange-400" />
+        <form onSubmit={handleDownloadAnalyze} className="drawful-card p-5 space-y-3">
+          <h3 className="font-display text-base text-[#18181b] flex items-center gap-2">
+            <Link2 className="w-4 h-4 text-[#c86455]" />
             Download &amp; Analyze Demo URL
           </h3>
-          <p className="text-xs text-slate-400">
-            Paste a direct <code className="text-cyan-300">.dem</code> or <code className="text-cyan-300">.dem.bz2</code> replay URL (local backend auto-decompresses &amp; analyzes it).
+          <p className="text-xs font-mono text-[#52525b]">
+            Paste a direct <code className="font-bold">.dem</code> or <code className="font-bold">.dem.bz2</code> replay URL (local backend auto-decompresses).
           </p>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -374,12 +404,12 @@ export default function SteamSyncView({
               value={demoUrl}
               onChange={(e) => setDemoUrl(e.target.value)}
               placeholder="https://replay.../match.dem.bz2"
-              className="flex-1 rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input flex-1 px-3 py-2 text-xs font-mono"
             />
             <select
               value={demoRankTier}
               onChange={(e) => setDemoRankTier(e.target.value)}
-              className="rounded-lg bg-[#070d16] border border-cyan-500/30 px-2.5 py-2 text-xs text-slate-100"
+              className="drawful-input px-2.5 py-2 text-xs font-mono"
             >
               {rankTiers.map((t) => (
                 <option key={t} value={t}>{t}</option>
@@ -388,7 +418,7 @@ export default function SteamSyncView({
             <button
               type="submit"
               disabled={busy !== '' || !demoUrl.trim()}
-              className="hud-btn-orange px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider disabled:opacity-50 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              className="drawful-btn-magenta px-4 py-2 font-mono text-xs font-bold uppercase disabled:opacity-45 inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {busy === 'dl' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
               Analyze
@@ -397,26 +427,25 @@ export default function SteamSyncView({
         </form>
       </div>
 
-      {/* Discovered Matches Table */}
-      <section className="hud-panel overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-cyan-500/20 flex items-center justify-between bg-[#08101c]/70">
-          <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-slate-100">
+      <section className="drawful-card overflow-hidden">
+        <div className="px-5 py-3.5 border-b-2 border-[#18181b] flex items-center justify-between bg-[#f0ece1]">
+          <h3 className="font-display text-base text-[#18181b]">
             Discovered Steam Matches
           </h3>
-          <span className="text-[10px] font-mono uppercase text-slate-400">
-            [ {steamMatches.length} TRACKED ]
+          <span className="text-[10.5px] font-mono font-bold uppercase text-[#52525b]">
+            {steamMatches.length} tracked
           </span>
         </div>
 
         {steamMatches.length === 0 ? (
-          <div className="py-10 text-center text-xs text-slate-500 font-mono">
-            No share codes tracked yet. Sync with your CS2 Match Auth Code or paste a CSGO-... share code above.
+          <div className="py-10 text-center text-xs text-[#52525b] font-mono">
+            No share codes tracked yet. Sync with your CS2 Match Auth Code or paste a CSGO-... code above.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-[#08101c]/90 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                <tr className="bg-[#f9f7f2] text-[10px] font-mono font-bold uppercase tracking-wider text-[#52525b]">
                   <th className="px-4 py-2.5">Share Code</th>
                   <th className="px-3 py-2.5">Match ID</th>
                   <th className="px-3 py-2.5">Status</th>
@@ -425,21 +454,15 @@ export default function SteamSyncView({
               </thead>
               <tbody>
                 {steamMatches.map((sm) => (
-                  <tr key={sm.id} className="border-t border-cyan-500/12 hover:bg-cyan-500/5">
-                    <td className="px-4 py-3 text-xs font-mono text-cyan-200 whitespace-nowrap">
+                  <tr key={sm.id} className="border-t border-[#18181b]/12 hover:bg-[#f6f4ee]">
+                    <td className="px-4 py-3 text-xs font-mono font-bold text-[#18181b] whitespace-nowrap">
                       {sm.share_code}
                     </td>
-                    <td className="px-3 py-3 text-xs font-mono text-slate-400">
+                    <td className="px-3 py-3 text-xs font-mono text-[#52525b]">
                       {sm.match_id_decoded || '—'}
                     </td>
                     <td className="px-3 py-3">
-                      <span
-                        className={`text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded border ${
-                          sm.status === 'ANALYZED'
-                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/45'
-                            : 'bg-cyan-500/15 text-cyan-300 border-cyan-400/45'
-                        }`}
-                      >
+                      <span className={`text-[9px] drawful-stamp ${sm.status === 'ANALYZED' ? 'drawful-stamp-green' : 'drawful-stamp-magenta'}`}>
                         {sm.status}
                       </span>
                     </td>
@@ -447,7 +470,7 @@ export default function SteamSyncView({
                       {sm.steam_launch_url && (
                         <a
                           href={sm.steam_launch_url}
-                          className="hud-btn-cyan inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-display font-bold uppercase"
+                          className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase"
                         >
                           <Download className="w-3 h-3" />
                           Download in CS2
@@ -456,7 +479,7 @@ export default function SteamSyncView({
                       <button
                         type="button"
                         onClick={onOpenUpload}
-                        className="hud-btn-orange inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-display font-bold uppercase cursor-pointer"
+                        className="drawful-btn-ink inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
                       >
                         <Upload className="w-3 h-3" />
                         Analyze .dem
@@ -464,7 +487,7 @@ export default function SteamSyncView({
                       <button
                         type="button"
                         onClick={() => handleDeleteSteamMatch(sm.id)}
-                        className="p-1.5 rounded hover:bg-rose-500/20 text-slate-500 hover:text-rose-300 align-middle cursor-pointer"
+                        className="p-1.5 rounded hover:bg-[#fff0ed] text-[#71717a] hover:text-[#b43c2c] align-middle cursor-pointer"
                         aria-label="Remove share code"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

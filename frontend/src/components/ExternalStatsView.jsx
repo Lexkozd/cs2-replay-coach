@@ -17,12 +17,12 @@ function RatingBar({ label, value, max = 100 }) {
   return (
     <div className="space-y-1">
       <div className="flex justify-between text-[11px] font-mono">
-        <span className="text-slate-300">{label}</span>
-        <span className="text-cyan-300 font-bold">{num.toFixed(1)}</span>
+        <span className="text-[#3f3f46] font-bold">{label}</span>
+        <span className="text-[#e6007e] font-bold">{num.toFixed(1)}</span>
       </div>
-      <div className="h-1.5 w-full rounded-[2px] bg-slate-800 overflow-hidden">
+      <div className="h-2.5 w-full rounded-[2px] border border-[#18181b] bg-[#ede9de] overflow-hidden">
         <div
-          className="h-full bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.45)]"
+          className="h-full bg-[#22864b]"
           style={{ width: `${pct}%` }}
         />
       </div>
@@ -41,7 +41,6 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
 
-  // csstats.gg saved snapshot (manual sync since csstats.gg has no public API)
   const snap = profile?.csstats_snapshot || {}
   const [csRating, setCsRating] = useState(snap.rating ?? '')
   const [csKd, setCsKd] = useState(snap.kd ?? '')
@@ -143,36 +142,35 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
   return (
     <div className="space-y-4">
       {error && (
-        <div className="flex items-start gap-2 rounded-lg border border-rose-500/50 bg-rose-950/40 p-3 text-xs text-rose-200">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+        <div className="flex items-start gap-2 rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] p-3 text-xs font-mono text-[#8f2418]">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#b43c2c]" />
           <span>{error}</span>
         </div>
       )}
       {notice && (
-        <div className="flex items-start gap-2 rounded-lg border border-emerald-500/50 bg-emerald-950/40 p-3 text-xs text-emerald-200">
-          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+        <div className="flex items-start gap-2 rounded-lg border-2 border-[#22864b] bg-[#f4fbf6] p-3 text-xs font-mono text-[#1f7a44]">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#22864b]" />
           <span>{notice}</span>
         </div>
       )}
 
-      {/* Leetify Live Panel */}
-      <section className="hud-panel p-5 space-y-4">
+      <section className="drawful-card p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-slate-100 flex items-center gap-2">
-              <Globe className="w-4 h-4 text-cyan-400" />
+            <h2 className="font-display text-xl text-[#18181b] flex items-center gap-2">
+              <Globe className="w-5 h-5 text-[#22864b]" />
               Leetify Live CS2 Stats
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
-              Connects to Leetify&apos;s official Public CS API (<code className="text-cyan-300">api-public.cs-prod.leetify.com</code>).
+            <p className="text-xs font-mono text-[#52525b] mt-0.5">
+              Connects to Leetify&apos;s official Public CS API (<code className="text-[#e6007e] font-bold">api-public.cs-prod.leetify.com</code>).
             </p>
           </div>
-          <div className="flex gap-2 text-[10px] font-mono">
+          <div className="flex flex-wrap gap-2 text-[10px] font-mono font-bold">
             <a
               href="https://leetify.com/app/developer"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-cyan-500/35 bg-[#070d16] text-cyan-300 hover:border-cyan-400"
+              className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
             >
               Get Free API Key <ExternalLink className="w-3 h-3" />
             </a>
@@ -180,7 +178,7 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
               href={leetifyUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-slate-700 bg-[#070d16] text-slate-300 hover:border-cyan-400"
+              className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
             >
               Open Leetify <ExternalLink className="w-3 h-3" />
             </a>
@@ -188,9 +186,9 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
               <button
                 type="button"
                 onClick={onOpenSettings}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-cyan-500/35 bg-[#070d16] text-cyan-300 hover:border-cyan-400 cursor-pointer"
+                className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 cursor-pointer"
               >
-                Manage Keys in Settings
+                Keys in Settings
               </button>
             )}
           </div>
@@ -198,30 +196,30 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
 
         <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">SteamID64</span>
+            <span className="text-[10.5px] font-mono font-bold uppercase text-[#18181b]">SteamID64</span>
             <input
               type="text"
               value={steamId}
               onChange={(e) => setSteamId(e.target.value)}
               placeholder="76561198000000000"
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">Leetify API Key</span>
+            <span className="text-[10.5px] font-mono font-bold uppercase text-[#18181b]">Leetify API Key</span>
             <input
               type="password"
               value={leetifyKey}
               onChange={(e) => setLeetifyKey(e.target.value)}
               placeholder="Paste Leetify developer key"
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
           <button
             type="button"
             onClick={handleFetchLeetify}
             disabled={busy !== ''}
-            className="hud-btn-orange px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            className="drawful-btn-ink px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
           >
             {busy === 'leetify' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
             Fetch Leetify
@@ -229,29 +227,23 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
         </div>
 
         {leetifyData && (
-          <div className="pt-2 space-y-4 border-t border-cyan-500/15">
+          <div className="pt-3 space-y-4 border-t-2 border-dashed border-[#18181b]/20">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="hud-card-cyan rounded-lg p-3 text-center">
-                <div className="text-[9.5px] font-mono uppercase text-slate-400">[ Player ]</div>
-                <div className="font-display text-base font-bold text-slate-100 mt-1 truncate">
-                  {lp.name || '—'}
-                </div>
+              <div className="drawful-card-gold p-3 text-center">
+                <div className="text-[9.5px] font-mono uppercase text-[#52525b]">Player</div>
+                <div className="font-display text-base text-[#18181b] mt-1 truncate">{lp.name || '—'}</div>
               </div>
-              <div className="hud-card-cyan rounded-lg p-3 text-center">
-                <div className="text-[9.5px] font-mono uppercase text-slate-400">[ Premier ]</div>
-                <div className="font-display text-lg font-bold text-cyan-300 mt-1">
-                  {lRanks.premier ?? '—'}
-                </div>
+              <div className="drawful-card-green p-3 text-center">
+                <div className="text-[9.5px] font-mono uppercase text-[#52525b]">Premier</div>
+                <div className="font-display text-lg text-[#1f7a44] mt-1">{lRanks.premier ?? '—'}</div>
               </div>
-              <div className="hud-card-cyan rounded-lg p-3 text-center">
-                <div className="text-[9.5px] font-mono uppercase text-slate-400">[ FACEIT ]</div>
-                <div className="font-display text-lg font-bold text-orange-300 mt-1">
-                  {lRanks.faceit ?? '—'}
-                </div>
+              <div className="drawful-card-coral p-3 text-center">
+                <div className="text-[9.5px] font-mono uppercase text-[#52525b]">FACEIT</div>
+                <div className="font-display text-lg text-[#b43c2c] mt-1">{lRanks.faceit ?? '—'}</div>
               </div>
-              <div className="hud-card-orange rounded-lg p-3 text-center">
-                <div className="text-[9.5px] font-mono uppercase text-orange-200/80">[ Win Rate ]</div>
-                <div className="font-display text-lg font-bold text-orange-400 mt-1">
+              <div className="drawful-card-magenta p-3 text-center">
+                <div className="text-[9.5px] font-mono uppercase text-[#52525b]">Win Rate</div>
+                <div className="font-display text-lg text-[#e6007e] mt-1">
                   {typeof lp.winrate === 'number'
                     ? `${(lp.winrate <= 1 ? lp.winrate * 100 : lp.winrate).toFixed(1)}%`
                     : '—'}
@@ -271,10 +263,10 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
             )}
 
             {leetifyData.recent_matches?.length > 0 && (
-              <div className="overflow-x-auto rounded-lg border border-cyan-500/20">
+              <div className="overflow-x-auto rounded-lg border-2 border-[#18181b]">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-[#08101c] text-[10px] font-mono uppercase text-slate-400">
+                    <tr className="bg-[#f0ece1] text-[10px] font-mono font-bold uppercase text-[#52525b]">
                       <th className="px-3 py-2">Map</th>
                       <th className="px-3 py-2">Outcome</th>
                       <th className="px-3 py-2 text-right">Source</th>
@@ -282,14 +274,14 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
                   </thead>
                   <tbody>
                     {leetifyData.recent_matches.slice(0, 8).map((rm, i) => (
-                      <tr key={rm.id || i} className="border-t border-cyan-500/10 text-xs">
-                        <td className="px-3 py-2 font-display uppercase font-bold text-slate-100">
+                      <tr key={rm.id || i} className="border-t border-[#18181b]/15 text-xs">
+                        <td className="px-3 py-2 font-display text-[#18181b]">
                           {rm.map_name || rm.map || '—'}
                         </td>
-                        <td className="px-3 py-2 font-mono text-slate-300">
+                        <td className="px-3 py-2 font-mono text-[#3f3f46]">
                           {rm.outcome || rm.result || '—'}
                         </td>
-                        <td className="px-3 py-2 font-mono text-right text-slate-400">
+                        <td className="px-3 py-2 font-mono text-right text-[#52525b]">
                           {rm.data_source || rm.dataSource || 'matchmaking'}
                         </td>
                       </tr>
@@ -302,24 +294,22 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
         )}
       </section>
 
-      {/* csstats.gg + Steam Lifetime Row */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <form onSubmit={handleSaveCsstats} className="hud-panel-orange p-5 space-y-4">
-          <div className="hud-hazard-bar opacity-80" />
+        <form onSubmit={handleSaveCsstats} className="drawful-card-coral p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <h3 className="font-display text-base font-bold uppercase tracking-[0.08em] text-orange-100">
+              <h3 className="font-display text-lg text-[#18181b]">
                 csstats.gg Profile Snapshot
               </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5 leading-relaxed">
-                <code className="text-orange-300">csstats.gg</code> has no public API and uses Cloudflare protection. Open your profile in 1 click and save your headline stats here.
+              <p className="text-[11px] font-mono text-[#52525b] mt-0.5 leading-relaxed">
+                <code className="text-[#b43c2c] font-bold">csstats.gg</code> has no public API. Open your page and save your headline stats here.
               </p>
             </div>
             <a
               href={csstatsUrl}
               target="_blank"
               rel="noreferrer"
-              className="hud-btn-orange inline-flex items-center gap-1 px-2.5 py-1 rounded text-[10px] font-display font-bold uppercase shrink-0"
+              className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase shrink-0"
             >
               Open csstats.gg <ExternalLink className="w-3 h-3" />
             </a>
@@ -335,13 +325,13 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
               ['Best Map', csBestMap, setCsBestMap, 'Mirage'],
             ].map(([label, val, setter, placeholder]) => (
               <label key={label} className="block">
-                <span className="text-[9.5px] font-mono uppercase text-slate-400">{label}</span>
+                <span className="text-[9.5px] font-mono font-bold uppercase text-[#52525b]">{label}</span>
                 <input
                   type="text"
                   value={val}
                   onChange={(e) => setter(e.target.value)}
                   placeholder={placeholder}
-                  className="mt-1 w-full rounded bg-[#0c0a0d] border border-orange-500/30 px-2.5 py-1.5 text-xs font-mono text-slate-100 focus:border-orange-400 focus:outline-none"
+                  className="drawful-input mt-1 w-full px-2.5 py-1.5 text-xs font-mono"
                 />
               </label>
             ))}
@@ -351,7 +341,7 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
             <button
               type="submit"
               disabled={busy !== ''}
-              className="hud-btn-orange inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+              className="drawful-btn-ink inline-flex items-center gap-1.5 px-4 py-2 font-mono text-xs font-bold uppercase cursor-pointer"
             >
               {busy === 'csstats' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               Save Snapshot
@@ -359,17 +349,14 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
           </div>
         </form>
 
-        <section className="hud-panel p-5 space-y-4">
-          <div className="hud-cyan-bar opacity-80" />
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <div>
-              <h3 className="font-display text-base font-bold uppercase tracking-[0.08em] text-slate-100">
-                Steam Lifetime CS2 Stats
-              </h3>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Official Valve <code className="text-cyan-300">ISteamUserStats</code> lifetime totals (requires Steam Web API key + local backend).
-              </p>
-            </div>
+        <section className="drawful-card p-5 space-y-4">
+          <div>
+            <h3 className="font-display text-lg text-[#18181b]">
+              Steam Lifetime CS2 Stats
+            </h3>
+            <p className="text-[11px] font-mono text-[#52525b] mt-0.5">
+              Official Valve <code className="font-bold text-[#18181b]">ISteamUserStats</code> lifetime totals (requires Steam Web API key + local backend).
+            </p>
           </div>
 
           <div className="flex gap-2">
@@ -378,13 +365,13 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
               value={steamApiKey}
               onChange={(e) => setSteamApiKey(e.target.value)}
               placeholder="Steam Web API Key"
-              className="flex-1 rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input flex-1 px-3 py-2 text-xs font-mono"
             />
             <button
               type="button"
               onClick={handleFetchSteam}
               disabled={busy !== ''}
-              className="hud-btn-cyan inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+              className="drawful-btn-ink inline-flex items-center gap-1.5 px-4 py-2 font-mono text-xs font-bold uppercase cursor-pointer"
             >
               {busy === 'steam' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
               Fetch
@@ -393,33 +380,33 @@ export default function ExternalStatsView({ profile, onProfileUpdated, onOpenSet
 
           {steamStats ? (
             <div className="grid grid-cols-3 gap-2.5 text-center">
-              <div className="hud-card-cyan rounded-lg p-2.5">
-                <div className="text-[9px] font-mono uppercase text-slate-400">[ K/D ]</div>
-                <div className="font-display text-lg font-bold text-cyan-300 mt-0.5">{steamStats.kd_ratio}</div>
+              <div className="drawful-card-magenta p-2.5">
+                <div className="text-[9px] font-mono uppercase text-[#52525b]">K/D</div>
+                <div className="font-display text-lg text-[#e6007e] mt-0.5">{steamStats.kd_ratio}</div>
               </div>
-              <div className="hud-card-cyan rounded-lg p-2.5">
-                <div className="text-[9px] font-mono uppercase text-slate-400">[ HS % ]</div>
-                <div className="font-display text-lg font-bold text-slate-100 mt-0.5">{steamStats.hs_pct}%</div>
+              <div className="drawful-card-gold p-2.5">
+                <div className="text-[9px] font-mono uppercase text-[#52525b]">HS %</div>
+                <div className="font-display text-lg text-[#18181b] mt-0.5">{steamStats.hs_pct}%</div>
               </div>
-              <div className="hud-card-cyan rounded-lg p-2.5">
-                <div className="text-[9px] font-mono uppercase text-slate-400">[ Win % ]</div>
-                <div className="font-display text-lg font-bold text-emerald-300 mt-0.5">{steamStats.win_pct}%</div>
+              <div className="drawful-card-green p-2.5">
+                <div className="text-[9px] font-mono uppercase text-[#52525b]">Win %</div>
+                <div className="font-display text-lg text-[#1f7a44] mt-0.5">{steamStats.win_pct}%</div>
               </div>
-              <div className="hud-card-cyan rounded-lg p-2.5">
-                <div className="text-[9px] font-mono uppercase text-slate-400">[ Kills ]</div>
-                <div className="font-display text-base font-bold text-slate-100 mt-0.5">{steamStats.kills.toLocaleString()}</div>
+              <div className="rounded-lg border-2 border-[#18181b] bg-[#f9f7f2] p-2.5">
+                <div className="text-[9px] font-mono uppercase text-[#52525b]">Kills</div>
+                <div className="font-display text-base text-[#18181b] mt-0.5">{steamStats.kills.toLocaleString()}</div>
               </div>
-              <div className="hud-card-cyan rounded-lg p-2.5">
-                <div className="text-[9px] font-mono uppercase text-slate-400">[ MVPs ]</div>
-                <div className="font-display text-base font-bold text-orange-300 mt-0.5">{steamStats.mvps.toLocaleString()}</div>
+              <div className="rounded-lg border-2 border-[#18181b] bg-[#f9f7f2] p-2.5">
+                <div className="text-[9px] font-mono uppercase text-[#52525b]">MVPs</div>
+                <div className="font-display text-base text-[#c86455] mt-0.5">{steamStats.mvps.toLocaleString()}</div>
               </div>
-              <div className="hud-card-cyan rounded-lg p-2.5">
-                <div className="text-[9px] font-mono uppercase text-slate-400">[ Hours ]</div>
-                <div className="font-display text-base font-bold text-slate-100 mt-0.5">{steamStats.time_played_hours}h</div>
+              <div className="rounded-lg border-2 border-[#18181b] bg-[#f9f7f2] p-2.5">
+                <div className="text-[9px] font-mono uppercase text-[#52525b]">Hours</div>
+                <div className="font-display text-base text-[#18181b] mt-0.5">{steamStats.time_played_hours}h</div>
               </div>
             </div>
           ) : (
-            <div className="rounded-lg border border-dashed border-cyan-500/20 bg-[#070d16]/70 py-8 text-center text-xs font-mono text-slate-500">
+            <div className="rounded-lg border-2 border-dashed border-[#18181b]/25 bg-[#f9f7f2] py-8 text-center text-xs font-mono text-[#71717a]">
               Click Fetch to load Valve lifetime CS2 stats.
             </div>
           )}

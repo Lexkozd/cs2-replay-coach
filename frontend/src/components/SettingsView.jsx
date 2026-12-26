@@ -21,6 +21,7 @@ export default function SettingsView({
   onProfileUpdated,
   onDeleteProfile,
   onMatchImported,
+  onSteamMatchesChanged,
   onOpenUpload,
   onOpenWatcher,
   onOpenExternalStats,
@@ -105,43 +106,41 @@ export default function SettingsView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-        <div>
-          <h2 className="font-display text-xl font-bold uppercase tracking-[0.08em] text-slate-100 flex items-center gap-2">
-            <Settings className="w-5 h-5 text-cyan-400" />
-            Settings &amp; Integrations
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Manage your CS2 profile, Steam Match Auth sync, external API keys, and replay watcher.
-          </p>
-        </div>
+      <div className="px-1">
+        <h2 className="font-display text-2xl text-[#18181b] flex items-center gap-2">
+          <Settings className="w-5 h-5 text-[#e6007e]" />
+          Settings &amp; Integrations
+        </h2>
+        <p className="text-xs font-mono text-[#52525b] mt-0.5">
+          Manage your CS2 profile, Steam Match Auth sync, external API keys, and replay watcher.
+        </p>
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-lg border border-rose-500/50 bg-rose-950/40 p-3 text-xs text-rose-200">
-          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+        <div className="flex items-start gap-2 rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] p-3 text-xs font-mono text-[#8f2418]">
+          <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#b43c2c]" />
           <span>{error}</span>
         </div>
       )}
       {notice && (
-        <div className="flex items-start gap-2 rounded-lg border border-emerald-500/50 bg-emerald-950/40 p-3 text-xs text-emerald-200">
-          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
+        <div className="flex items-start gap-2 rounded-lg border-2 border-[#22864b] bg-[#f4fbf6] p-3 text-xs font-mono text-[#1f7a44]">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#22864b]" />
           <span>{notice}</span>
         </div>
       )}
 
-      {/* Section 1: Player Profile & Identity */}
-      <form onSubmit={handleSaveIdentity} className="hud-panel p-5 space-y-4">
+      {/* Identity */}
+      <form onSubmit={handleSaveIdentity} className="drawful-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-slate-100 flex items-center gap-2">
-            <User className="w-4 h-4 text-cyan-400" />
+          <h3 className="font-display text-base text-[#18181b] flex items-center gap-2">
+            <User className="w-4 h-4 text-[#e6007e]" />
             Player Profile &amp; Identity
           </h3>
           <a
             href="https://store.steampowered.com/account/"
             target="_blank"
             rel="noreferrer"
-            className="text-[10px] font-mono inline-flex items-center gap-1 px-2.5 py-1 rounded border border-cyan-500/35 bg-[#070d16] text-cyan-300 hover:border-cyan-400"
+            className="drawful-btn-paper text-[10px] font-mono font-bold inline-flex items-center gap-1 px-2.5 py-1"
           >
             Find SteamID64 <ExternalLink className="w-3 h-3" />
           </a>
@@ -149,18 +148,18 @@ export default function SettingsView({
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
               In-Game CS2 Name
             </span>
             <input
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
               SteamID64
             </span>
             <input
@@ -168,17 +167,17 @@ export default function SettingsView({
               value={steamId}
               onChange={(e) => setSteamId(e.target.value)}
               placeholder="76561198000000000"
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
           <label className="block">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
               Default Premier Rank Tier
             </span>
             <select
               value={rankTier}
               onChange={(e) => setRankTier(e.target.value)}
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs text-slate-100 focus:border-cyan-400 focus:outline-none cursor-pointer"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono cursor-pointer"
             >
               {rankTiers.map((t) => (
                 <option key={t} value={t}>{t}</option>
@@ -191,7 +190,7 @@ export default function SettingsView({
           <button
             type="submit"
             disabled={busy !== ''}
-            className="hud-btn-cyan px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+            className="drawful-btn-ink px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
           >
             {busy === 'identity' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
             Save Profile
@@ -199,28 +198,29 @@ export default function SettingsView({
         </div>
       </form>
 
-      {/* Section 2: Steam CS2 Match Sync (moved from top-level tab) */}
+      {/* Steam Sync */}
       <SteamSyncView
         profile={profile}
         rankTiers={rankTiers}
         onProfileUpdated={onProfileUpdated}
         onMatchImported={onMatchImported}
+        onSteamMatchesChanged={onSteamMatchesChanged}
         onOpenUpload={onOpenUpload}
       />
 
-      {/* Section 3: External Stats Keys */}
-      <form onSubmit={handleSaveExternal} className="hud-panel p-5 space-y-4">
+      {/* External Stats Keys */}
+      <form onSubmit={handleSaveExternal} className="drawful-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-slate-100 flex items-center gap-2">
-            <Globe className="w-4 h-4 text-cyan-400" />
+          <h3 className="font-display text-base text-[#18181b] flex items-center gap-2">
+            <Globe className="w-4 h-4 text-[#22864b]" />
             External Stats Integrations (Leetify &amp; csstats.gg)
           </h3>
-          <div className="flex gap-2 text-[10px] font-mono">
+          <div className="flex gap-2 text-[10px] font-mono font-bold">
             <a
               href="https://leetify.com/app/developer"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-cyan-500/35 bg-[#070d16] text-cyan-300 hover:border-cyan-400"
+              className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
             >
               Get Leetify Key <ExternalLink className="w-3 h-3" />
             </a>
@@ -228,7 +228,7 @@ export default function SettingsView({
               href={csstatsUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-orange-500/35 bg-[#070d16] text-orange-300 hover:border-orange-400"
+              className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
             >
               Open csstats.gg <ExternalLink className="w-3 h-3" />
             </a>
@@ -237,7 +237,7 @@ export default function SettingsView({
 
         <div className="flex flex-col sm:flex-row gap-3 items-end">
           <label className="block flex-1 w-full">
-            <span className="text-[10px] font-mono uppercase tracking-wider text-slate-400">
+            <span className="text-[10.5px] font-mono font-bold uppercase tracking-wider text-[#18181b]">
               Leetify Free Public API Key
             </span>
             <input
@@ -245,14 +245,14 @@ export default function SettingsView({
               value={leetifyKey}
               onChange={(e) => setLeetifyKey(e.target.value)}
               placeholder="Paste Leetify developer API key"
-              className="mt-1 w-full rounded-lg bg-[#070d16] border border-cyan-500/30 px-3 py-2 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none"
+              className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
             />
           </label>
           <div className="flex gap-2 shrink-0">
             <button
               type="submit"
               disabled={busy !== ''}
-              className="hud-btn-cyan px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+              className="drawful-btn-paper px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
               {busy === 'external' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
               Save Key
@@ -260,7 +260,7 @@ export default function SettingsView({
             <button
               type="button"
               onClick={onOpenExternalStats}
-              className="hud-btn-orange px-4 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 cursor-pointer"
+              className="drawful-btn-magenta px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
             >
               Open Stats
               <ArrowRight className="w-3.5 h-3.5" />
@@ -269,45 +269,45 @@ export default function SettingsView({
         </div>
       </form>
 
-      {/* Section 4: Replay Watcher & Danger Zone */}
+      {/* Watcher & Danger Zone */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-        <section className="hud-panel p-5 flex items-center justify-between gap-4">
+        <section className="drawful-card p-5 flex items-center justify-between gap-4">
           <div className="space-y-1">
-            <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-slate-100 flex items-center gap-2">
-              <FolderSync className="w-4 h-4 text-cyan-400" />
+            <h3 className="font-display text-base text-[#18181b] flex items-center gap-2">
+              <FolderSync className="w-4 h-4 text-[#2563eb]" />
               Replay Folder Auto-Watcher
             </h3>
-            <p className="text-xs text-slate-400">
-              Batch-import CS2 <code className="text-cyan-300">.dem</code> files from your local Steam replays directory.
+            <p className="text-xs font-mono text-[#52525b]">
+              Batch-import CS2 <code className="text-[#e6007e] font-bold">.dem</code> files from your Steam replays directory.
             </p>
           </div>
           <button
             type="button"
             onClick={onOpenWatcher}
-            className="hud-btn-cyan px-3.5 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider shrink-0 cursor-pointer"
+            className="drawful-btn-paper px-3.5 py-2 font-mono text-xs font-bold uppercase shrink-0 cursor-pointer"
           >
             Configure
           </button>
         </section>
 
-        <section className="hud-panel-orange p-5 flex items-center justify-between gap-4">
+        <section className="drawful-card-coral p-5 flex items-center justify-between gap-4">
           <div className="space-y-1">
-            <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-orange-100 flex items-center gap-2">
-              <Trash2 className="w-4 h-4 text-rose-400" />
+            <h3 className="font-display text-base text-[#b43c2c] flex items-center gap-2">
+              <Trash2 className="w-4 h-4" />
               Delete Active Profile
             </h3>
-            <p className="text-xs text-slate-400">
-              Removes <strong className="text-slate-200">{profile.display_name}</strong> and all associated matches &amp; replays.
+            <p className="text-xs font-mono text-[#52525b]">
+              Removes <strong className="text-[#18181b]">{profile.display_name}</strong> and all saved matches.
             </p>
           </div>
           <button
             type="button"
             onClick={handleDelete}
             disabled={busy === 'delete'}
-            className={`px-3.5 py-2 rounded-lg font-display text-xs font-bold uppercase tracking-wider shrink-0 border transition cursor-pointer ${
+            className={`px-3.5 py-2 rounded-md font-mono text-xs font-bold uppercase shrink-0 border-2 border-[#18181b] transition cursor-pointer ${
               confirmDelete
-                ? 'bg-rose-600/80 border-rose-400 text-white hover:bg-rose-500'
-                : 'bg-rose-950/40 border-rose-500/45 text-rose-300 hover:bg-rose-900/50'
+                ? 'bg-[#b43c2c] text-[#fffdf8]'
+                : 'bg-[#fffdf8] text-[#b43c2c] hover:bg-[#fff0ed]'
             }`}
           >
             {confirmDelete ? 'Confirm Delete' : 'Delete Profile'}

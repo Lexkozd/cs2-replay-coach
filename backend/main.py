@@ -295,6 +295,52 @@ def list_profiles(db: Session = Depends(get_db)):
     return [_serialize_profile(db, p) for p in profiles]
 
 
+def _extract_share_code(raw: str | None) -> str:
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    import re
+    m = re.search(
+        r"CSGO-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}",
+        text,
+        re.IGNORECASE,
+    )
+    return m.group(0) if m else text
+
+
+def _ensure_steam_match_row(db: Session, profile_id: int, raw_code: str | None) -> tuple[bool, dict[str, str] | None]:
+    cleaned = _extract_share_code(raw_code)
+    if not cleaned:
+        return False, None
+    try:
+        decoded = decode_share_code(cleaned)
+    except SteamSyncError:
+        return False, None
+
+    existing = (
+        db.query(SteamMatch)
+        .filter(
+            SteamMatch.profile_id == profile_id,
+            SteamMatch.share_code == decoded["share_code"],
+        )
+        .first()
+    )
+    if existing:
+        return False, decoded
+
+    db.add(
+        SteamMatch(
+            profile_id=profile_id,
+            share_code=decoded["share_code"],
+            match_id_decoded=decoded["match_id"],
+            outcome_id_decoded=decoded["outcome_id"],
+            token_decoded=decoded["token"],
+            status="DISCOVERED",
+        )
+    )
+    return True, decoded
+
+
 @app.post("/api/profiles")
 def create_profile(payload: ProfileCreatePayload, db: Session = Depends(get_db)):
     display_name = payload.display_name.strip()
@@ -303,19 +349,23 @@ def create_profile(payload: ProfileCreatePayload, db: Session = Depends(get_db))
     if payload.rank_tier not in RANK_TIERS:
         raise HTTPException(status_code=400, detail=f"Invalid rank tier. Choose from: {RANK_TIERS}")
 
+    cleaned_share_code = _extract_share_code(payload.last_share_code)
     now = datetime.now(timezone.utc)
     profile = PlayerProfile(
         display_name=display_name,
         steam_id=payload.steam_id.strip() or None,
         rank_tier=payload.rank_tier,
         steam_auth_code=payload.steam_auth_code.strip() or None,
-        last_share_code=payload.last_share_code.strip() or None,
+        last_share_code=cleaned_share_code or None,
         steam_api_key=payload.steam_api_key.strip() or None,
         leetify_api_key=payload.leetify_api_key.strip() or None,
         created_at=now,
         updated_at=now,
     )
     db.add(profile)
+    db.flush()
+    if cleaned_share_code:
+        _ensure_steam_match_row(db, profile.id, cleaned_share_code)
     db.commit()
     db.refresh(profile)
     return _serialize_profile(db, profile)
@@ -341,7 +391,10 @@ def update_profile(profile_id: int, payload: ProfileUpdatePayload, db: Session =
     if payload.steam_auth_code is not None:
         profile.steam_auth_code = payload.steam_auth_code.strip() or None
     if payload.last_share_code is not None:
-        profile.last_share_code = payload.last_share_code.strip() or None
+        cleaned_share_code = _extract_share_code(payload.last_share_code)
+        profile.last_share_code = cleaned_share_code or None
+        if cleaned_share_code:
+            _ensure_steam_match_row(db, profile.id, cleaned_share_code)
     if payload.steam_api_key is not None:
         profile.steam_api_key = payload.steam_api_key.strip() or None
     if payload.leetify_api_key is not None:
@@ -636,7 +689,7 @@ def sync_steam_matches_endpoint(payload: SteamSyncPayload, db: Session = Depends
 
     steam_id = payload.steam_id.strip() or (profile.steam_id or "")
     auth_code = payload.auth_code.strip() or (profile.steam_auth_code or "")
-    last_code = payload.last_share_code.strip() or (profile.last_share_code or "")
+    last_code = _extract_share_code(payload.last_share_code or (profile.last_share_code or ""))
     api_key = payload.api_key.strip() or (profile.steam_api_key or "")
 
     try:
@@ -644,14 +697,20 @@ def sync_steam_matches_endpoint(payload: SteamSyncPayload, db: Session = Depends
     except SteamSyncError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    added = 0
+    starting_added, starting_decoded = _ensure_steam_match_row(db, profile.id, last_code)
+    if starting_added:
+        added += 1
+
     existing_codes = {
         r[0]
         for r in db.query(SteamMatch.share_code)
         .filter(SteamMatch.profile_id == profile.id)
         .all()
     }
+    if starting_decoded:
+        existing_codes.add(starting_decoded["share_code"])
 
-    added = 0
     for item in discovered:
         if item["share_code"] in existing_codes:
             continue
@@ -665,6 +724,7 @@ def sync_steam_matches_endpoint(payload: SteamSyncPayload, db: Session = Depends
                 status="DISCOVERED",
             )
         )
+        existing_codes.add(item["share_code"])
         added += 1
 
     # Persist credentials & newest known code
@@ -682,6 +742,7 @@ def sync_steam_matches_endpoint(payload: SteamSyncPayload, db: Session = Depends
     )
     return {
         "added": added,
+        "starting_code_decoded": starting_decoded,
         "matches": [_serialize_steam_match(r) for r in all_rows],
     }
 

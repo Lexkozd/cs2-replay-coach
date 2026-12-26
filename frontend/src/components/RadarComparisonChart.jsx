@@ -24,28 +24,28 @@ function CustomTooltip({ active, payload }) {
   if (!active || !payload?.length) return null
   const row = payload[0].payload
   return (
-    <div className="rounded-lg border border-cyan-400/50 bg-[#08101c]/95 px-3.5 py-2.5 text-xs shadow-[0_0_20px_rgba(34,211,238,0.18)] backdrop-blur">
-      <div className="font-display font-bold uppercase tracking-wide text-slate-100 flex items-center justify-between gap-4">
+    <div className="rounded-lg border-2 border-[#18181b] bg-[#fffdf8] px-3.5 py-2.5 text-xs shadow-[3px_3px_0_#18181b]">
+      <div className="font-display text-sm text-[#18181b] flex items-center justify-between gap-4">
         <span>{row.fullLabel}</span>
-        <span className="font-mono text-cyan-300">{formatOrdinal(row.percentile)} %ile</span>
+        <span className="font-mono font-bold text-[#e6007e]">{formatOrdinal(row.percentile)} %ile</span>
       </div>
       <div className="mt-1.5 space-y-1 text-[11px] font-mono">
         <div className="flex justify-between gap-6">
-          <span className="text-slate-400">You</span>
-          <span className="text-cyan-200 font-semibold">{row.playerDisplay}</span>
+          <span className="text-[#52525b]">You</span>
+          <span className="text-[#18181b] font-bold">{row.playerDisplay}</span>
         </div>
         <div className="flex justify-between gap-6">
-          <span className="text-slate-400">Rank Avg (50th)</span>
-          <span className="text-slate-300">{row.rankAvgDisplay}</span>
+          <span className="text-[#52525b]">Rank Avg (50th)</span>
+          <span className="text-[#c86455] font-bold">{row.rankAvgDisplay}</span>
         </div>
         <div className="flex justify-between gap-6">
-          <span className="text-slate-400">p25 – p75</span>
-          <span className="text-slate-400">
+          <span className="text-[#71717a]">p25 – p75</span>
+          <span className="text-[#52525b]">
             {row.p25} – {row.p75}
           </span>
         </div>
         {!row.higherIsBetter && (
-          <div className="text-[10px] text-orange-300 pt-0.5 font-sans">
+          <div className="text-[10px] text-[#b43c2c] pt-0.5">
             Lower raw value = higher percentile
           </div>
         )}
@@ -68,79 +68,68 @@ export default function RadarComparisonChart({ stats, comparedRankTier }) {
   }))
 
   return (
-    <div className="hud-panel p-5 flex flex-col">
+    <div className="drawful-card p-5 flex flex-col">
       <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
         <div>
-          <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-slate-100">
+          <h3 className="font-display text-base text-[#18181b]">
             Rank Percentile Radar
           </h3>
-          <p className="text-[11px] text-slate-400 mt-0.5">
-            Your match profile vs{' '}
-            <span className="text-slate-200 font-semibold">{comparedRankTier}</span> average
+          <p className="text-[11px] font-mono text-[#52525b] mt-0.5">
+            You vs <span className="text-[#18181b] font-bold">{comparedRankTier}</span> avg
           </p>
         </div>
-        <div className="flex items-center gap-3.5 text-[10px] font-mono uppercase tracking-wider">
-          <span className="inline-flex items-center gap-1.5 text-cyan-300">
-            <span className="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee]" />
+        <div className="flex items-center gap-3.5 text-[10px] font-mono font-bold uppercase tracking-wider">
+          <span className="inline-flex items-center gap-1.5 text-[#e6007e]">
+            <span className="w-2.5 h-2.5 rounded-full bg-[#e6007e] border border-[#18181b]" />
             You
           </span>
-          <span className="inline-flex items-center gap-1.5 text-slate-400">
-            <span className="w-3 border-t-2 border-dashed border-slate-400 inline-block" />
+          <span className="inline-flex items-center gap-1.5 text-[#c86455]">
+            <span className="w-3.5 border-t-2 border-dashed border-[#c86455] inline-block" />
             Avg (50th)
           </span>
         </div>
       </div>
 
-      <div className="hud-radar-frame h-[330px] w-full min-w-0 rounded-lg border border-cyan-500/15 overflow-hidden">
+      <div className="h-[330px] w-full min-w-0 rounded-lg border-2 border-[#18181b]/20 bg-[#f9f7f2] overflow-hidden">
         {data.length > 0 ? (
           <ResponsiveContainer width="100%" height="100%" minWidth={0}>
             <RadarChart data={data} cx="50%" cy="52%" outerRadius="70%">
-              <defs>
-                <filter id="hud-cyan-glow" x="-30%" y="-30%" width="160%" height="160%">
-                  <feGaussianBlur stdDeviation="3" result="blur" />
-                  <feMerge>
-                    <feMergeNode in="blur" />
-                    <feMergeNode in="SourceGraphic" />
-                  </feMerge>
-                </filter>
-              </defs>
-              <PolarGrid stroke="rgba(56, 189, 248, 0.22)" />
+              <PolarGrid stroke="rgba(24, 24, 27, 0.22)" />
               <PolarAngleAxis
                 dataKey="metric"
-                tick={{ fill: '#e2e8f0', fontSize: 11, fontWeight: 600, fontFamily: 'Chakra Petch, sans-serif' }}
+                tick={{ fill: '#18181b', fontSize: 11, fontWeight: 700, fontFamily: 'Courier Prime, monospace' }}
               />
               <PolarRadiusAxis
                 angle={67.5}
                 domain={[0, 100]}
                 tickCount={5}
-                tick={{ fill: '#64748b', fontSize: 9, fontFamily: 'JetBrains Mono, monospace' }}
+                tick={{ fill: '#71717a', fontSize: 9, fontFamily: 'Courier Prime, monospace' }}
                 axisLine={false}
               />
               <Radar
                 name="Rank Average"
                 dataKey="rankAvgPercentile"
-                stroke="#94a3b8"
-                strokeWidth={1.5}
-                strokeDasharray="4 4"
-                fill="#475569"
-                fillOpacity={0.12}
+                stroke="#c86455"
+                strokeWidth={2}
+                strokeDasharray="5 4"
+                fill="#c86455"
+                fillOpacity={0.08}
               />
               <Radar
                 name="You"
                 dataKey="percentile"
-                stroke="#38e8ff"
+                stroke="#e6007e"
                 strokeWidth={2.5}
-                fill="#06b6d4"
-                fillOpacity={0.32}
-                filter="url(#hud-cyan-glow)"
-                dot={{ r: 3.5, fill: '#67e8f9', stroke: '#070b12', strokeWidth: 1.5 }}
+                fill="#e6007e"
+                fillOpacity={0.22}
+                dot={{ r: 4, fill: '#e6007e', stroke: '#18181b', strokeWidth: 1.5 }}
               />
               <Tooltip content={<CustomTooltip />} />
             </RadarChart>
           </ResponsiveContainer>
         ) : (
-          <div className="h-full flex items-center justify-center text-xs font-mono text-slate-500">
-            NO RADAR TELEMETRY
+          <div className="h-full flex items-center justify-center text-xs font-mono text-[#71717a]">
+            NO RADAR DOODLE YET
           </div>
         )}
       </div>

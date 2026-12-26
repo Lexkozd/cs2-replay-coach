@@ -372,8 +372,8 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
 
   if (loading) {
     return (
-      <div className="hud-panel p-12 flex flex-col items-center justify-center gap-3 text-slate-400">
-        <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
+      <div className="drawful-card p-12 flex flex-col items-center justify-center gap-3 text-[#52525b]">
+        <Loader2 className="w-6 h-6 animate-spin text-[#e6007e]" />
         <span className="text-xs font-mono uppercase tracking-wider">Loading 2D Replay Telemetry...</span>
       </div>
     )
@@ -381,21 +381,21 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
 
   if (!replay || error) {
     return (
-      <div className="hud-panel p-10 text-center space-y-4">
-        <Crosshair className="w-8 h-8 mx-auto text-cyan-400/70" />
+      <div className="drawful-card p-10 text-center space-y-4">
+        <Crosshair className="w-8 h-8 mx-auto text-[#e6007e]" />
         <div className="space-y-1">
-          <h3 className="font-display text-lg font-bold uppercase tracking-wider text-slate-100">
+          <h3 className="font-display text-xl text-[#18181b]">
             2D Replay Unavailable
           </h3>
-          <p className="text-xs text-slate-400 max-w-md mx-auto">
-            {error || 'No 2D positional telemetry was stored for this match. Upload or re-upload the CS2 .dem file to unlock the interactive 2D tactical replay.'}
+          <p className="text-xs font-mono text-[#52525b] max-w-md mx-auto">
+            {error || 'No 2D positional telemetry was stored for this match. Upload or re-upload the CS2 .dem file to unlock the interactive 2D replay.'}
           </p>
         </div>
         {onOpenUpload && (
           <button
             type="button"
             onClick={onOpenUpload}
-            className="hud-btn-orange inline-flex items-center gap-2 rounded-lg px-4 py-2 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
+            className="drawful-btn-ink inline-flex items-center gap-2 px-4 py-2 font-mono text-xs font-bold uppercase cursor-pointer"
           >
             <Upload className="w-3.5 h-3.5" />
             Upload .dem Replay
@@ -412,14 +412,14 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
   return (
     <div className="space-y-4">
       {/* Round Selector Bar */}
-      <div className="hud-panel p-4 space-y-3">
+      <div className="drawful-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-slate-100">
+            <h2 className="font-display text-xl text-[#18181b]">
               2D Tactical Replay — {formatMapName(mapName)}
             </h2>
-            <p className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-              [ Round {activeRound?.round || 1} of {replay.rounds.length} · 4 Hz Interpolated · 60 FPS Canvas ]
+            <p className="text-[11px] font-mono text-[#52525b]">
+              Round {activeRound?.round || 1} of {replay.rounds.length} · 4 Hz Interpolated · 60 FPS Canvas
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -427,13 +427,13 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
               <button
                 type="button"
                 onClick={() => setShowLower((v) => !v)}
-                className="hud-btn-cyan px-2.5 py-1.5 rounded text-[10px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                className="drawful-btn-paper px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Layers className="w-3 h-3" />
                 {showLower ? 'Lower Level' : 'Upper Level'}
               </button>
             )}
-            <div className="flex items-center gap-1 text-[10px] font-mono">
+            <div className="flex items-center gap-1 text-[10px] font-mono font-bold">
               {[
                 ['names', 'Names'],
                 ['fov', 'FOV'],
@@ -444,10 +444,10 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                   key={key}
                   type="button"
                   onClick={() => setLayers((prev) => ({ ...prev, [key]: !prev[key] }))}
-                  className={`px-2 py-1 rounded border uppercase cursor-pointer transition ${
+                  className={`px-2 py-1 rounded border-2 uppercase cursor-pointer transition ${
                     layers[key]
-                      ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/60'
-                      : 'bg-[#070d16] text-slate-500 border-slate-700'
+                      ? 'bg-[#18181b] text-[#fffdf8] border-[#18181b]'
+                      : 'bg-[#fffdf8] text-[#52525b] border-[#18181b]/30'
                   }`}
                 >
                   {label}
@@ -462,19 +462,19 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
             const isActive = idx === roundIdx
             const winStyle =
               r.winner === 'CT'
-                ? 'border-cyan-500/45 text-cyan-300'
+                ? 'border-[#2563eb] text-[#1d4ed8] bg-[#eff6ff]'
                 : r.winner === 'T'
-                ? 'border-orange-500/45 text-orange-300'
-                : 'border-slate-700 text-slate-400'
+                ? 'border-[#c86455] text-[#b43c2c] bg-[#fff6f4]'
+                : 'border-[#18181b]/30 text-[#52525b] bg-[#fffdf8]'
             return (
               <button
                 key={r.round}
                 type="button"
                 onClick={() => selectRound(idx)}
-                className={`px-2.5 py-1 rounded font-mono text-[10px] font-bold border transition cursor-pointer ${
+                className={`px-2.5 py-1 rounded font-mono text-[10px] font-bold border-2 transition cursor-pointer ${
                   isActive
-                    ? 'bg-cyan-500/25 border-cyan-300 text-white shadow-[0_0_10px_rgba(34,211,238,0.3)]'
-                    : `bg-[#070d16] hover:bg-slate-800/70 ${winStyle}`
+                    ? 'bg-[#e6007e] border-[#18181b] text-[#fffdf8] shadow-[2px_2px_0_#18181b]'
+                    : winStyle
                 }`}
               >
                 R{r.round}
@@ -486,18 +486,18 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
 
       {/* Main Viewport + Event Feed */}
       <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-4">
-        <div className="hud-panel p-4 flex flex-col items-center gap-3">
-          <div className="w-full max-w-[720px] aspect-square rounded-lg overflow-hidden border border-cyan-500/25 bg-[#070d16] relative">
+        <div className="drawful-card p-4 flex flex-col items-center gap-3">
+          <div className="w-full max-w-[720px] aspect-square rounded-lg overflow-hidden border-2 border-[#18181b] bg-[#070d16] relative">
             <canvas
               ref={canvasRef}
               width={CANVAS_SIZE}
               height={CANVAS_SIZE}
               className="w-full h-full block"
             />
-            <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-[#070d16]/80 border border-cyan-500/30 font-mono text-[10px] text-cyan-300">
+            <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded bg-[#070d16]/85 border border-cyan-500/40 font-mono text-[10px] text-cyan-300">
               {formatRoundClock(currentTick, startTick, tickrate)}
             </div>
-            <div className="absolute top-2.5 right-2.5 flex items-center gap-2.5 px-2.5 py-0.5 rounded bg-[#070d16]/80 border border-slate-700/70 font-mono text-[9.5px]">
+            <div className="absolute top-2.5 right-2.5 flex items-center gap-2.5 px-2.5 py-0.5 rounded bg-[#070d16]/85 border border-slate-700/70 font-mono text-[9.5px]">
               <span className="inline-flex items-center gap-1 text-cyan-300">
                 <span className="w-2 h-2 rounded-full bg-cyan-400" /> CT
               </span>
@@ -519,9 +519,8 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                 max={endTick}
                 value={Math.min(endTick, Math.max(startTick, currentTick))}
                 onChange={(e) => setCurrentTick(Number(e.target.value))}
-                className="w-full accent-cyan-400 cursor-pointer"
+                className="w-full accent-[#e6007e] cursor-pointer"
               />
-              {/* Kill & Bomb Event Pips */}
               {(activeRound?.kills || []).map((k, i) => (
                 <button
                   key={`kp-${i}`}
@@ -529,8 +528,8 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                   onClick={() => jumpToTick(k.t - 128)}
                   title={`${k.attName} → ${k.vicName} (${k.weapon})`}
                   style={{ left: `${((k.t - startTick) / roundSpan) * 100}%` }}
-                  className={`absolute -top-2 w-1.5 h-1.5 -translate-x-1/2 rounded-full cursor-pointer ${
-                    k.attTeam === 'CT' ? 'bg-cyan-400' : 'bg-orange-400'
+                  className={`absolute -top-2 w-2 h-2 -translate-x-1/2 rounded-full border border-[#18181b] cursor-pointer ${
+                    k.attTeam === 'CT' ? 'bg-[#2563eb]' : 'bg-[#c86455]'
                   }`}
                 />
               ))}
@@ -542,7 +541,7 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                   type="button"
                   onClick={() => selectRound(Math.max(0, roundIdx - 1))}
                   disabled={roundIdx === 0}
-                  className="p-2 rounded bg-[#070d16] border border-cyan-500/30 text-slate-200 hover:border-cyan-400 disabled:opacity-40 cursor-pointer"
+                  className="drawful-btn-paper p-2 disabled:opacity-40 cursor-pointer"
                   aria-label="Previous round"
                 >
                   <SkipBack className="w-3.5 h-3.5" />
@@ -553,7 +552,7 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                     if (currentTick >= endTick) setCurrentTick(startTick)
                     setPlaying((p) => !p)
                   }}
-                  className="hud-btn-orange px-4 py-2 rounded font-display text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                  className="drawful-btn-magenta px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {playing ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                   {playing ? 'Pause' : 'Play'}
@@ -562,7 +561,7 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                   type="button"
                   onClick={() => selectRound(Math.min(replay.rounds.length - 1, roundIdx + 1))}
                   disabled={roundIdx >= replay.rounds.length - 1}
-                  className="p-2 rounded bg-[#070d16] border border-cyan-500/30 text-slate-200 hover:border-cyan-400 disabled:opacity-40 cursor-pointer"
+                  className="drawful-btn-paper p-2 disabled:opacity-40 cursor-pointer"
                   aria-label="Next round"
                 >
                   <SkipForward className="w-3.5 h-3.5" />
@@ -575,10 +574,10 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                     key={s}
                     type="button"
                     onClick={() => setSpeed(s)}
-                    className={`px-2 py-1 rounded font-mono text-[10px] font-bold border cursor-pointer ${
+                    className={`px-2 py-1 rounded font-mono text-[10px] font-bold border-2 cursor-pointer ${
                       speed === s
-                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200'
-                        : 'bg-[#070d16] border-slate-700 text-slate-400 hover:text-slate-200'
+                        ? 'bg-[#18181b] border-[#18181b] text-[#fffdf8]'
+                        : 'bg-[#fffdf8] border-[#18181b]/30 text-[#52525b] hover:border-[#18181b]'
                     }`}
                   >
                     {s}×
@@ -590,12 +589,12 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
         </div>
 
         {/* Round Event Timeline */}
-        <aside className="hud-panel p-4 flex flex-col max-h-[820px]">
+        <aside className="drawful-card p-4 flex flex-col max-h-[820px]">
           <div className="flex items-center justify-between mb-3">
-            <h3 className="font-display text-sm font-bold uppercase tracking-[0.08em] text-slate-100">
+            <h3 className="font-display text-base text-[#18181b]">
               Round {activeRound?.round} Events
             </h3>
-            <span className="text-[10px] font-mono text-slate-400">Click to jump</span>
+            <span className="text-[10px] font-mono text-[#52525b]">Click to jump</span>
           </div>
 
           <div className="space-y-1.5 overflow-y-auto flex-1 pr-1">
@@ -607,25 +606,25 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                   key={`kill-${idx}`}
                   type="button"
                   onClick={() => jumpToTick(k.t - 128)}
-                  className={`w-full text-left rounded-lg border p-2.5 text-[11px] transition cursor-pointer ${
+                  className={`w-full text-left rounded-lg border-2 p-2.5 text-[11px] transition cursor-pointer ${
                     isFocus
-                      ? 'hud-card-orange'
-                      : 'bg-[#070d16]/85 border-cyan-500/20 hover:border-cyan-400/50'
+                      ? 'bg-[#fff7fb] border-[#e6007e]'
+                      : 'bg-[#f9f7f2] border-[#18181b]/20 hover:border-[#18181b]'
                   }`}
                 >
-                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-slate-400">
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-[#52525b]">
                     <span className="inline-flex items-center gap-1">
-                      <Eye className="w-3 h-3 text-cyan-400" />
+                      <Eye className="w-3 h-3 text-[#e6007e]" />
                       {formatRoundClock(k.t, startTick, tickrate)}
                     </span>
-                    <span className="uppercase">{k.weapon}{k.hs ? ' · HS' : ''}</span>
+                    <span className="uppercase font-bold">{k.weapon}{k.hs ? ' · HS' : ''}</span>
                   </div>
-                  <div className="mt-1 flex items-center gap-1.5 font-semibold truncate">
-                    <span className={k.attTeam === 'CT' ? 'text-cyan-300' : 'text-orange-300'}>
+                  <div className="mt-1 flex items-center gap-1.5 font-mono font-bold truncate">
+                    <span className={k.attTeam === 'CT' ? 'text-[#1d4ed8]' : 'text-[#b43c2c]'}>
                       {k.attName || 'World'}
                     </span>
-                    <span className="text-slate-500">→</span>
-                    <span className={k.vicTeam === 'CT' ? 'text-cyan-200' : 'text-orange-200'}>
+                    <span className="text-[#71717a]">→</span>
+                    <span className={k.vicTeam === 'CT' ? 'text-[#1d4ed8]' : 'text-[#b43c2c]'}>
                       {k.vicName}
                     </span>
                   </div>
@@ -638,9 +637,9 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
                 key={`bomb-${idx}`}
                 type="button"
                 onClick={() => jumpToTick(be.t - 96)}
-                className="w-full text-left rounded-lg border border-rose-500/40 bg-rose-950/25 p-2.5 text-[11px] transition hover:border-rose-400 cursor-pointer"
+                className="w-full text-left rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] p-2.5 text-[11px] transition cursor-pointer"
               >
-                <div className="flex items-center justify-between font-mono text-[10px] text-rose-300">
+                <div className="flex items-center justify-between font-mono text-[10px] font-bold text-[#b43c2c]">
                   <span className="inline-flex items-center gap-1">
                     <Flame className="w-3 h-3" />
                     C4 {be.type.toUpperCase()}
@@ -651,7 +650,7 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
             ))}
 
             {(activeRound?.kills?.length || 0) === 0 && (activeRound?.bombEvents?.length || 0) === 0 && (
-              <p className="text-xs text-slate-500 font-mono text-center py-8">
+              <p className="text-xs text-[#71717a] font-mono text-center py-8">
                 No kills or bomb events recorded.
               </p>
             )}
