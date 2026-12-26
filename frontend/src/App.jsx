@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  Activity,
   ChevronDown,
   Crosshair,
+  Gauge,
+  LayoutGrid,
+  List,
   Loader2,
   Pencil,
   Plus,
   RefreshCw,
-  ShieldCheck,
-  Upload,
+  Trash2,
   User,
 } from 'lucide-react'
-import { api, formatMapName, formatShortDate, isBrowserMode, ordinalSuffix } from './api'
+import { api, formatMapName, formatOrdinal, formatShortDate, isBrowserMode, ordinalSuffix } from './api'
 import CoachingCards from './components/CoachingCards'
 import DemoUploadModal from './components/DemoUploadModal'
 import EmptyMatchUpload from './components/EmptyMatchUpload'
@@ -21,9 +24,206 @@ import RadarComparisonChart from './components/RadarComparisonChart'
 import TrendLineChart from './components/TrendLineChart'
 
 const RESULT_BADGE = {
-  WIN: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
-  LOSS: 'bg-rose-500/15 text-rose-300 border-rose-500/35',
-  TIE: 'bg-slate-600/25 text-slate-300 border-slate-500/35',
+  WIN: 'bg-emerald-500/15 text-emerald-300 border-emerald-400/50',
+  LOSS: 'bg-rose-500/15 text-rose-300 border-rose-400/50',
+  TIE: 'bg-slate-600/25 text-slate-300 border-slate-500/45',
+}
+
+const NAV_TABS = [
+  { key: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
+  { key: 'matches', label: 'Matches', icon: List },
+  { key: 'analytics', label: 'Analytics', icon: Activity },
+  { key: 'benchmarks', label: 'Benchmarks', icon: Gauge },
+]
+
+function BenchmarksView({ rankTiers, selectedTier, onChangeTier }) {
+  const [rows, setRows] = useState([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    setLoading(true)
+    api.getBenchmarks(selectedTier)
+      .then((data) => setRows(Array.isArray(data) ? data : []))
+      .catch(() => setRows([]))
+      .finally(() => setLoading(false))
+  }, [selectedTier])
+
+  return (
+    <section className="hud-panel overflow-hidden">
+      <div className="px-5 py-4 border-b border-cyan-500/20 flex flex-wrap items-center justify-between gap-3 bg-[#08101c]/70">
+        <div>
+          <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-slate-100">
+            Premier Rank Benchmarks
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Static seed baselines blended with crowd-sourced lobby players from your uploaded <code className="text-cyan-300">.dem</code> matches.
+          </p>
+        </div>
+
+        <select
+          value={selectedTier}
+          onChange={(e) => onChangeTier(e.target.value)}
+          className="rounded-lg bg-[#070d16] border border-cyan-500/35 px-3 py-1.5 text-xs font-mono text-slate-100 focus:border-cyan-400 focus:outline-none cursor-pointer"
+        >
+          {rankTiers.map((t) => (
+            <option key={t} value={t}>
+              {t}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {loading ? (
+        <div className="py-12 flex items-center justify-center">
+          <Loader2 className="w-5 h-5 animate-spin text-cyan-400" />
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#08101c]/90 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                <th className="px-4 py-2.5">Metric</th>
+                <th className="px-3 py-2.5">Category</th>
+                <th className="px-3 py-2.5 text-right">Win Corr.</th>
+                <th className="px-3 py-2.5 text-right">p25</th>
+                <th className="px-3 py-2.5 text-right">Avg (p50)</th>
+                <th className="px-3 py-2.5 text-right">p75</th>
+                <th className="px-4 py-2.5 text-right">Samples</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((b) => (
+                <tr key={b.stat_key} className="border-t border-cyan-500/12 hover:bg-cyan-500/5 transition">
+                  <td className="px-4 py-3 text-xs font-display font-bold uppercase tracking-wide text-slate-100 whitespace-nowrap">
+                    {b.label}
+                    {!b.higher_is_better && (
+                      <span className="ml-1.5 text-[9px] font-mono font-normal lowercase text-orange-300/80">
+                        (lower is better)
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-3 text-[11px] text-slate-400">{b.category}</td>
+                  <td className="px-3 py-3 text-xs font-mono text-right text-cyan-300">
+                    {Number(b.win_correlation).toFixed(2)}
+                  </td>
+                  <td className="px-3 py-3 text-xs font-mono text-right text-slate-400">
+                    {Number(b.p25).toFixed(1)}
+                  </td>
+                  <td className="px-3 py-3 text-xs font-mono font-bold text-right text-slate-100">
+                    {Number(b.mean).toFixed(b.stat_key === 'kd_ratio' ? 2 : 1)}
+                  </td>
+                  <td className="px-3 py-3 text-xs font-mono text-right text-emerald-300">
+                    {Number(b.p75).toFixed(1)}
+                  </td>
+                  <td className="px-4 py-3 text-[11px] font-mono text-right text-slate-400 whitespace-nowrap">
+                    {b.static_sample_count} + <span className="text-cyan-300">{b.crowd_sample_count} crowd</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function MatchesTableView({ matches, selectedId, onSelect, onDelete, onOpenUpload }) {
+  return (
+    <section className="hud-panel overflow-hidden">
+      <div className="px-5 py-4 border-b border-cyan-500/20 flex flex-wrap items-center justify-between gap-3 bg-[#08101c]/70">
+        <div>
+          <h2 className="font-display text-lg font-bold uppercase tracking-[0.08em] text-slate-100">
+            Uploaded Matches
+          </h2>
+          <p className="text-xs font-mono text-slate-400 mt-0.5 uppercase">
+            [ {matches.length} {matches.length === 1 ? 'DEMO' : 'DEMOS'} LOGGED ]
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenUpload}
+          className="hud-btn-orange inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-display text-xs font-bold uppercase tracking-[0.08em] cursor-pointer"
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Upload .dem
+        </button>
+      </div>
+
+      {matches.length === 0 ? (
+        <div className="py-12 text-center text-xs text-slate-400">
+          No demos uploaded for this profile yet.
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-[#08101c]/90 text-[10px] font-mono uppercase tracking-wider text-slate-400">
+                <th className="px-4 py-2.5">Map</th>
+                <th className="px-3 py-2.5">Result</th>
+                <th className="px-3 py-2.5">Rank Tier</th>
+                <th className="px-3 py-2.5 text-right">K/D/A</th>
+                <th className="px-3 py-2.5 text-right">ADR</th>
+                <th className="px-3 py-2.5 text-right">KAST</th>
+                <th className="px-3 py-2.5 text-right">Overall</th>
+                <th className="px-3 py-2.5 text-right">Played</th>
+                <th className="px-4 py-2.5 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {matches.map((m) => (
+                <tr
+                  key={m.id}
+                  onClick={() => onSelect(m.id)}
+                  className={`border-t border-cyan-500/12 cursor-pointer transition ${
+                    m.id === selectedId ? 'bg-cyan-500/12' : 'hover:bg-cyan-500/5'
+                  }`}
+                >
+                  <td className="px-4 py-3 font-display font-bold uppercase text-sm text-slate-100">
+                    {formatMapName(m.map_name)}
+                  </td>
+                  <td className="px-3 py-3">
+                    <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border uppercase ${RESULT_BADGE[m.result] || RESULT_BADGE.TIE}`}>
+                      {m.result} {m.score_team}-{m.score_enemy}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-xs text-slate-300 whitespace-nowrap">{m.rank_tier}</td>
+                  <td className="px-3 py-3 text-xs font-mono text-right text-slate-200">
+                    {m.kills}/{m.deaths}/{m.assists}
+                  </td>
+                  <td className="px-3 py-3 text-xs font-mono font-semibold text-right text-cyan-300">
+                    {m.adr.toFixed(1)}
+                  </td>
+                  <td className="px-3 py-3 text-xs font-mono text-right text-slate-200">
+                    {m.kast_pct.toFixed(1)}%
+                  </td>
+                  <td className="px-3 py-3 text-xs font-display font-bold text-right text-orange-400">
+                    {formatOrdinal(m.overall_percentile)}
+                  </td>
+                  <td className="px-3 py-3 text-[11px] font-mono text-right text-slate-400">
+                    {formatShortDate(m.played_at)}
+                  </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onDelete(m.id)
+                      }}
+                      className="p-1.5 rounded hover:bg-rose-500/20 text-slate-500 hover:text-rose-300 transition cursor-pointer"
+                      aria-label="Delete match"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
 }
 
 export default function App() {
@@ -36,6 +236,7 @@ export default function App() {
   ])
   const [parserReady, setParserReady] = useState(true)
   const [browserMode, setBrowserMode] = useState(isBrowserMode())
+  const [activeNav, setActiveNav] = useState('dashboard')
   const [profiles, setProfiles] = useState([])
   const [activeProfileId, setActiveProfileId] = useState(null)
   const [profileMenuOpen, setProfileMenuOpen] = useState(false)
@@ -201,6 +402,7 @@ export default function App() {
   const handleSelectMatch = async (matchId) => {
     if (!activeProfile) return
     setSelectedMatchId(matchId)
+    if (activeNav === 'matches') setActiveNav('dashboard')
     const match = matches.find((m) => m.id === matchId)
     const tier = compareTier || match?.rank_tier || activeProfile.rank_tier
     await loadMatchData(activeProfile.id, matchId, tier)
@@ -217,6 +419,7 @@ export default function App() {
     if (!activeProfile) return
     const profileList = await api.getProfiles()
     setProfiles(profileList)
+    setActiveNav('dashboard')
     if (result?.match?.id) {
       const nextTier = result.match.rank_tier || compareTier
       setCompareTier(nextTier)
@@ -260,22 +463,22 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0a0e17] text-slate-300 flex flex-col items-center justify-center gap-3">
+      <div className="hud-bg min-h-screen text-slate-300 flex flex-col items-center justify-center gap-3">
         <Loader2 className="w-6 h-6 animate-spin text-cyan-400" />
-        <span className="text-xs font-medium">Loading CS2 Replay Coach...</span>
+        <span className="text-xs font-mono uppercase tracking-wider">Initializing CS2 Tactical HUD...</span>
       </div>
     )
   }
 
   if (!loading && error && profiles.length === 0) {
     return (
-      <div className="min-h-screen bg-[#0a0e17] text-slate-100 flex items-center justify-center p-4">
-        <div className="max-w-md w-full rounded-2xl border border-rose-500/40 bg-[#111827] p-6 text-center space-y-4">
+      <div className="hud-bg min-h-screen text-slate-100 flex items-center justify-center p-4">
+        <div className="hud-panel max-w-md w-full p-6 text-center space-y-4">
           <p className="text-sm font-semibold text-rose-300">{error}</p>
           <button
             type="button"
             onClick={() => bootstrap()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 px-4 py-2 text-xs font-bold text-slate-950 cursor-pointer"
+            className="hud-btn-cyan inline-flex items-center gap-1.5 rounded-lg px-4 py-2 font-display text-xs font-bold uppercase tracking-wider cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Retry Connection
@@ -299,41 +502,58 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0a0e17] text-slate-100 flex flex-col">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 h-[61px] border-b border-slate-800/80 bg-[#0d1320]/90 backdrop-blur px-4 lg:px-6 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center shrink-0">
-            <Crosshair className="w-4 h-4 text-cyan-400" />
+    <div className="hud-bg min-h-screen text-slate-100 flex flex-col">
+      {/* Tactical Top HUD Navbar */}
+      <header className="sticky top-0 z-30 h-[66px] border-b border-cyan-500/25 bg-[#070d16]/92 backdrop-blur-md px-4 lg:px-5 flex items-center justify-between gap-3">
+        {/* Left: Brand */}
+        <div className="flex items-center gap-3 min-w-0 shrink-0">
+          <div className="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-400/55 flex items-center justify-center shrink-0 shadow-[0_0_16px_rgba(34,211,238,0.22)]">
+            <Crosshair className="w-5 h-5 text-cyan-300" />
           </div>
           <div className="min-w-0">
-            <h1 className="text-sm font-extrabold tracking-tight text-slate-100 truncate">
+            <h1 className="font-display text-base font-bold uppercase tracking-[0.08em] text-cyan-200 leading-tight truncate">
               CS2 Replay Coach
             </h1>
-            <p className="text-[10px] text-slate-400 flex items-center gap-1.5">
-              <ShieldCheck className={`w-3 h-3 ${parserReady ? 'text-emerald-400' : 'text-amber-400'}`} />
-              <span>
-                {parserReady
-                  ? browserMode
-                    ? 'Browser WASM parser ready'
-                    : 'demoparser2 ready'
-                  : 'parser unavailable'}
-              </span>
+            <p className="text-[9.5px] font-mono uppercase tracking-[0.12em] text-slate-400 truncate">
+              // {parserReady ? (browserMode ? 'Browser WASM Ready' : 'demoparser2 Ready') : 'Parser Unavailable'}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          {matches.length > 0 && (
-            <div className="hidden md:flex items-center gap-2">
-              <label htmlFor="rank-tier-select" className="text-[11px] font-medium text-slate-400 whitespace-nowrap">
+        {/* Center: Primary Navigation Tabs */}
+        <nav className="hidden xl:flex items-center gap-1 h-full" aria-label="Primary">
+          {NAV_TABS.map(({ key, label, icon: Icon }) => {
+            const active = activeNav === key
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setActiveNav(key)}
+                className={`h-full px-4 inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.1em] border-b-2 transition cursor-pointer ${
+                  active
+                    ? 'border-cyan-400 text-cyan-200 bg-cyan-500/10'
+                    : 'border-transparent text-slate-400 hover:text-slate-100 hover:bg-white/[0.02]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                {label}
+              </button>
+            )
+          })}
+        </nav>
+
+        {/* Right: Controls */}
+        <div className="flex items-center gap-2 shrink-0">
+          {matches.length > 0 && activeNav !== 'benchmarks' && (
+            <div className="hidden md:flex items-center gap-1.5">
+              <label htmlFor="rank-tier-select" className="text-[10px] font-mono uppercase tracking-wider text-slate-400 whitespace-nowrap">
                 Compare vs
               </label>
               <select
                 id="rank-tier-select"
                 value={compareTier}
                 onChange={(e) => handleChangeTier(e.target.value)}
-                className="rounded-lg bg-[#111827] border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none cursor-pointer"
+                className="rounded-lg bg-[#0b1320] border border-cyan-500/35 px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:border-cyan-400 focus:outline-none cursor-pointer"
               >
                 {rankTiers.map((tier) => (
                   <option key={tier} value={tier}>
@@ -349,23 +569,24 @@ export default function App() {
             <button
               type="button"
               onClick={() => setProfileMenuOpen((v) => !v)}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#111827] hover:bg-slate-800/80 border border-slate-700/80 px-2.5 py-1.5 text-xs transition cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0b1320] hover:bg-[#101c30] border border-cyan-500/35 px-2.5 py-1.5 text-xs transition cursor-pointer"
               data-testid="profile-menu-button"
             >
               <User className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
-              <span className="font-semibold text-slate-100 max-w-[110px] truncate">
+              <span className="font-mono text-[10px] uppercase text-slate-400 hidden sm:inline">Player:</span>
+              <span className="font-display font-bold text-slate-100 max-w-[100px] truncate">
                 {activeProfile.display_name}
               </span>
-              <span className="hidden sm:inline text-[10px] text-slate-400 border-l border-slate-700 pl-2">
+              <span className="hidden lg:inline text-[10px] font-mono text-slate-400 border-l border-cyan-500/20 pl-2">
                 {activeProfile.rank_tier}
               </span>
               <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
             </button>
 
             {profileMenuOpen && (
-              <div className="absolute right-0 mt-2 w-60 rounded-xl bg-[#111827] border border-slate-700/90 shadow-2xl overflow-hidden z-40">
-                <div className="px-3 py-2 border-b border-slate-800 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  Player Profiles
+              <div className="absolute right-0 mt-2 w-64 rounded-xl bg-[#0b1320] border border-cyan-500/45 shadow-[0_12px_36px_rgba(0,0,0,0.65)] overflow-hidden z-50">
+                <div className="px-3 py-2 border-b border-cyan-500/20 text-[10px] font-mono font-semibold uppercase tracking-wider text-cyan-300/80">
+                  [ Player Profiles ]
                 </div>
                 <div className="max-h-48 overflow-y-auto py-1">
                   {profiles.map((p) => {
@@ -382,8 +603,8 @@ export default function App() {
                         }`}
                       >
                         <div className="min-w-0">
-                          <div className="font-semibold truncate">{p.display_name}</div>
-                          <div className="text-[10px] text-slate-400 truncate">{p.rank_tier}</div>
+                          <div className="font-display font-bold truncate">{p.display_name}</div>
+                          <div className="text-[10px] font-mono text-slate-400 truncate">{p.rank_tier}</div>
                         </div>
                         <span className="text-[10px] font-mono text-slate-400 shrink-0">
                           {p.match_count} {p.match_count === 1 ? 'demo' : 'demos'}
@@ -392,11 +613,11 @@ export default function App() {
                     )
                   })}
                 </div>
-                <div className="border-t border-slate-800 p-1.5 space-y-0.5">
+                <div className="border-t border-cyan-500/20 p-1.5 space-y-0.5">
                   <button
                     type="button"
                     onClick={() => { setProfileMenuOpen(false); setProfileModal('edit') }}
-                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-200 hover:bg-slate-800 transition cursor-pointer"
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-slate-200 hover:bg-cyan-500/10 transition cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5 text-slate-400" />
                     Edit Active Profile
@@ -404,7 +625,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => { setProfileMenuOpen(false); setProfileModal('create') }}
-                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-cyan-300 hover:bg-slate-800 transition cursor-pointer"
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-xs text-cyan-300 hover:bg-cyan-500/10 transition cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     New Profile
@@ -417,13 +638,36 @@ export default function App() {
           <button
             type="button"
             onClick={() => setUploadState({ open: true, tab: 'upload' })}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 px-3 py-1.5 text-xs font-bold text-slate-950 transition cursor-pointer"
+            className="hud-btn-orange inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-display text-xs font-bold uppercase tracking-[0.08em] cursor-pointer"
           >
-            <Upload className="w-3.5 h-3.5" />
-            Upload .dem
+            <Plus className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Upload .dem</span>
+            <span className="sm:hidden">.dem</span>
           </button>
         </div>
       </header>
+
+      {/* Compact sub-nav on <xl screens */}
+      <div className="xl:hidden flex items-center gap-1 px-4 py-1.5 border-b border-cyan-500/15 bg-[#080f1a]/90 overflow-x-auto">
+        {NAV_TABS.map(({ key, label, icon: Icon }) => {
+          const active = activeNav === key
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setActiveNav(key)}
+              className={`px-3 py-1.5 rounded inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-wider shrink-0 transition cursor-pointer ${
+                active
+                  ? 'bg-cyan-500/15 text-cyan-200 border border-cyan-400/50'
+                  : 'text-slate-400 border border-transparent hover:text-slate-200'
+              }`}
+            >
+              <Icon className="w-3 h-3" />
+              {label}
+            </button>
+          )
+        })}
+      </div>
 
       {/* Main Layout */}
       <div className="flex-1 flex flex-col lg:flex-row min-w-0">
@@ -435,9 +679,9 @@ export default function App() {
           onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
         />
 
-        <main className="flex-1 min-w-0 p-4 lg:p-6 space-y-5">
+        <main className="flex-1 min-w-0 p-4 lg:p-5 space-y-4">
           {error && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-200 flex items-center justify-between gap-4">
+            <div className="rounded-lg border border-rose-500/50 bg-rose-950/40 px-4 py-3 text-xs text-rose-200 flex items-center justify-between gap-4">
               <span>{error}</span>
               <button
                 type="button"
@@ -450,7 +694,21 @@ export default function App() {
             </div>
           )}
 
-          {matches.length === 0 ? (
+          {activeNav === 'benchmarks' ? (
+            <BenchmarksView
+              rankTiers={rankTiers}
+              selectedTier={compareTier}
+              onChangeTier={handleChangeTier}
+            />
+          ) : activeNav === 'matches' ? (
+            <MatchesTableView
+              matches={matches}
+              selectedId={selectedMatchId}
+              onSelect={handleSelectMatch}
+              onDelete={handleDeleteMatch}
+              onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
+            />
+          ) : matches.length === 0 ? (
             <EmptyMatchUpload
               profile={activeProfile}
               rankTiers={rankTiers}
@@ -460,12 +718,12 @@ export default function App() {
           ) : matchDetail && insights ? (
             <>
               {/* Mobile Rank Tier Selector */}
-              <div className="md:hidden flex items-center justify-between gap-2 bg-[#111827] border border-slate-800 rounded-xl px-3 py-2">
-                <span className="text-xs text-slate-400">Compare vs</span>
+              <div className="md:hidden flex items-center justify-between gap-2 hud-panel px-3 py-2">
+                <span className="text-[11px] font-mono uppercase text-slate-400">Compare vs</span>
                 <select
                   value={compareTier}
                   onChange={(e) => handleChangeTier(e.target.value)}
-                  className="rounded-lg bg-[#0d1320] border border-slate-700 px-2.5 py-1 text-xs text-slate-100"
+                  className="rounded-lg bg-[#070d16] border border-cyan-500/35 px-2.5 py-1 text-xs text-slate-100"
                 >
                   {rankTiers.map((tier) => (
                     <option key={tier} value={tier}>
@@ -475,58 +733,79 @@ export default function App() {
                 </select>
               </div>
 
-              {/* Match Header Summary */}
-              <section className="rounded-2xl bg-[#111827] border border-slate-800/80 p-5 relative overflow-hidden">
+              {/* Match Hero HUD Panel */}
+              <section className="hud-panel p-5">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                  <div className="space-y-1.5 min-w-0">
+                  <div className="space-y-2 min-w-0">
                     <div className="flex flex-wrap items-center gap-2.5">
-                      <h2 className="text-2xl font-extrabold tracking-tight text-slate-100">
+                      <h2 className="font-display text-3xl font-bold uppercase tracking-[0.06em] text-slate-100 leading-none">
                         {formatMapName(matchDetail.map_name)}
                       </h2>
                       <span
-                        className={`text-xs font-bold px-2.5 py-0.5 rounded-full border uppercase ${
+                        className={`text-[11px] font-mono font-bold px-2.5 py-0.5 rounded border uppercase tracking-wider ${
                           RESULT_BADGE[matchDetail.result] || RESULT_BADGE.TIE
                         }`}
                       >
-                        {matchDetail.result} {matchDetail.score_team} – {matchDetail.score_enemy}
+                        {matchDetail.result} {matchDetail.score_team}-{matchDetail.score_enemy}
                       </span>
-                      <span className="text-xs font-mono text-slate-400 bg-slate-800/70 border border-slate-700/70 px-2 py-0.5 rounded-md">
-                        {matchDetail.total_rounds} rounds
+                      <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-orange-300 bg-orange-950/50 border border-orange-500/45 px-2.5 py-0.5 rounded">
+                        {matchDetail.total_rounds} Rounds
                       </span>
                     </div>
                     <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
                       {insights.summary}
                     </p>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400 pt-0.5">
-                      <span>Player: <strong className="text-slate-200">{matchDetail.focus_player_name}</strong></span>
-                      <span>Played: <strong className="text-slate-200">{formatShortDate(matchDetail.played_at)}</strong></span>
-                      <span>Match Rank: <strong className="text-slate-200">{matchDetail.rank_tier}</strong></span>
-                      <span>
-                        Benchmarks: <strong className="text-emerald-300">{insights.total_benchmark_samples}</strong> samples
-                        ({insights.crowd_sample_count} crowd-sourced)
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10.5px] font-mono">
+                      <span className="px-2 py-0.5 rounded bg-[#070d16] border border-cyan-500/20 text-slate-400">
+                        Player: <strong className="text-slate-100">{matchDetail.focus_player_name}</strong>
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#070d16] border border-cyan-500/20 text-slate-400">
+                        Played: <strong className="text-slate-100">{formatShortDate(matchDetail.played_at)}</strong>
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#070d16] border border-cyan-500/20 text-slate-400">
+                        Rank: <strong className="text-slate-100">{matchDetail.rank_tier}</strong>
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-[#070d16] border border-cyan-500/20 text-slate-400">
+                        Benchmarks: <strong className="text-cyan-300">{insights.total_benchmark_samples}</strong> ({insights.crowd_sample_count} crowd)
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-4 shrink-0">
+                  {/* 3 Tactical KPI Boxes */}
+                  <div className="flex items-center gap-3 shrink-0">
                     {panelLoading && <Loader2 className="w-4 h-4 animate-spin text-cyan-400" />}
-                    <div className="grid grid-cols-3 gap-2.5 text-center font-mono">
-                      <div className="rounded-xl bg-[#0d1320] border border-slate-800 px-3 py-2">
-                        <div className="text-[10px] text-slate-400 uppercase font-sans">K/D/A</div>
-                        <div className="text-sm font-bold text-slate-100 mt-0.5">
+                    <div className="grid grid-cols-3 gap-2.5 text-center">
+                      <div className="hud-card-cyan rounded-lg px-3.5 py-2.5 min-w-[96px]">
+                        <div className="text-[9.5px] font-mono uppercase tracking-wider text-slate-400">
+                          [ K/D/A ]
+                        </div>
+                        <div className="font-display text-xl font-bold text-slate-100 mt-1">
                           {matchDetail.kills}/{matchDetail.deaths}/{matchDetail.assists}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#0d1320] border border-slate-800 px-3 py-2">
-                        <div className="text-[10px] text-slate-400 uppercase font-sans">ADR</div>
-                        <div className="text-sm font-bold text-cyan-300 mt-0.5">
+                      <div className="hud-card-cyan rounded-lg px-3.5 py-2.5 min-w-[88px]">
+                        <div className="text-[9.5px] font-mono uppercase tracking-wider text-slate-400">
+                          [ ADR ]
+                        </div>
+                        <div className="font-display text-xl font-bold text-cyan-300 mt-1">
                           {matchDetail.adr.toFixed(1)}
                         </div>
                       </div>
-                      <div className="rounded-xl bg-[#0d1320] border border-slate-800 px-3 py-2">
-                        <div className="text-[10px] text-slate-400 uppercase font-sans">Overall</div>
-                        <div className="text-sm font-bold text-emerald-300 mt-0.5">
-                          {insights.overall_percentile.toFixed(0)}<span className="text-[10px] font-normal text-slate-400">{ordinalSuffix(insights.overall_percentile)}</span>
+                      <div className="hud-card-orange rounded-lg px-3.5 py-2.5 min-w-[96px]">
+                        <div className="text-[9.5px] font-mono uppercase tracking-wider text-orange-200/80">
+                          [ Overall ]
+                        </div>
+                        <div className="font-display text-xl font-bold text-orange-400 mt-1 leading-none">
+                          {insights.overall_percentile.toFixed(0)}
+                          <span className="text-xs font-mono font-normal ml-0.5">
+                            {ordinalSuffix(insights.overall_percentile)}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 w-full rounded-[1px] bg-orange-950/70 overflow-hidden">
+                          <div
+                            className="h-full bg-orange-500 shadow-[0_0_8px_rgba(249,115,22,0.65)]"
+                            style={{ width: `${Math.max(5, Math.min(99, insights.overall_percentile))}%` }}
+                          />
                         </div>
                       </div>
                     </div>
@@ -547,11 +826,13 @@ export default function App() {
                 />
               </div>
 
-              {/* Coaching Cards */}
-              <CoachingCards
-                strengths={insights.strengths}
-                focusAreas={insights.focus_areas}
-              />
+              {/* Coaching Cards (shown on Dashboard) */}
+              {activeNav === 'dashboard' && (
+                <CoachingCards
+                  strengths={insights.strengths}
+                  focusAreas={insights.focus_areas}
+                />
+              )}
 
               {/* Stat Breakdown + 10-Player Scoreboard */}
               <MatchDetailsTabs insights={insights} matchDetail={matchDetail} />

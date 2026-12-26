@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 @theme {
+  --font-display: "Chakra Petch", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
@@ -13,24 +14,185 @@ html,
 body,
 #root {
   min-height: 100%;
-  background-color: #0a0e17;
+  background-color: #070b12;
 }
 
-/* Subtle dark scrollbars */
+/* Deep tactical obsidian canvas with faint grid & cyan vignette */
+.hud-bg {
+  background-color: #070b12;
+  background-image:
+    radial-gradient(ellipse 85% 55% at 50% -10%, rgba(14, 116, 144, 0.16), transparent 65%),
+    radial-gradient(ellipse 60% 45% at 100% 100%, rgba(234, 88, 12, 0.08), transparent 60%),
+    linear-gradient(rgba(34, 211, 238, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
+}
+
+/* Primary tactical cyan HUD panel */
+.hud-panel {
+  position: relative;
+  background: linear-gradient(180deg, rgba(12, 22, 36, 0.94) 0%, rgba(8, 15, 25, 0.95) 100%);
+  border: 1px solid rgba(34, 211, 238, 0.28);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 rgba(56, 232, 255, 0.14),
+    0 0 24px rgba(6, 182, 212, 0.06);
+}
+
+.hud-panel::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 10px;
+  pointer-events: none;
+  background:
+    linear-gradient(#22d3ee, #22d3ee) top left / 14px 2px no-repeat,
+    linear-gradient(#22d3ee, #22d3ee) top left / 2px 14px no-repeat,
+    linear-gradient(#22d3ee, #22d3ee) top right / 14px 2px no-repeat,
+    linear-gradient(#22d3ee, #22d3ee) top right / 2px 14px no-repeat,
+    linear-gradient(#22d3ee, #22d3ee) bottom left / 14px 2px no-repeat,
+    linear-gradient(#22d3ee, #22d3ee) bottom left / 2px 14px no-repeat,
+    linear-gradient(#22d3ee, #22d3ee) bottom right / 14px 2px no-repeat,
+    linear-gradient(#22d3ee, #22d3ee) bottom right / 2px 14px no-repeat;
+  opacity: 0.78;
+}
+
+/* Tactical blaze-orange HUD panel (Focus Areas / Alerts) */
+.hud-panel-orange {
+  position: relative;
+  background: linear-gradient(180deg, rgba(24, 15, 13, 0.92) 0%, rgba(11, 15, 24, 0.96) 100%);
+  border: 1px solid rgba(249, 115, 22, 0.42);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 rgba(251, 146, 60, 0.16),
+    0 0 24px rgba(249, 115, 22, 0.08);
+}
+
+.hud-panel-orange::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 10px;
+  pointer-events: none;
+  background:
+    linear-gradient(#f97316, #f97316) top left / 14px 2px no-repeat,
+    linear-gradient(#f97316, #f97316) top left / 2px 14px no-repeat,
+    linear-gradient(#f97316, #f97316) top right / 14px 2px no-repeat,
+    linear-gradient(#f97316, #f97316) top right / 2px 14px no-repeat,
+    linear-gradient(#f97316, #f97316) bottom left / 14px 2px no-repeat,
+    linear-gradient(#f97316, #f97316) bottom left / 2px 14px no-repeat,
+    linear-gradient(#f97316, #f97316) bottom right / 14px 2px no-repeat,
+    linear-gradient(#f97316, #f97316) bottom right / 2px 14px no-repeat;
+  opacity: 0.85;
+}
+
+.hud-hazard-bar {
+  height: 3px;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(249, 115, 22, 0.72),
+    rgba(249, 115, 22, 0.72) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  border-radius: 2px;
+}
+
+.hud-cyan-bar {
+  height: 3px;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(34, 211, 238, 0.65),
+    rgba(34, 211, 238, 0.65) 5px,
+    transparent 5px,
+    transparent 10px
+  );
+  border-radius: 2px;
+}
+
+/* Inner coaching / KPI cards */
+.hud-card-cyan {
+  background: linear-gradient(135deg, rgba(10, 32, 46, 0.72) 0%, rgba(8, 17, 29, 0.9) 100%);
+  border: 1px solid rgba(34, 211, 238, 0.34);
+  box-shadow: inset 0 1px 0 rgba(34, 211, 238, 0.14);
+}
+
+.hud-card-cyan:hover {
+  border-color: rgba(56, 232, 255, 0.65);
+  box-shadow: 0 0 16px rgba(34, 211, 238, 0.14);
+}
+
+.hud-card-orange {
+  background: linear-gradient(135deg, rgba(44, 21, 12, 0.7) 0%, rgba(16, 15, 23, 0.9) 100%);
+  border: 1px solid rgba(249, 115, 22, 0.44);
+  box-shadow: inset 0 1px 0 rgba(251, 146, 60, 0.16);
+}
+
+.hud-card-orange:hover {
+  border-color: rgba(251, 146, 60, 0.78);
+  box-shadow: 0 0 16px rgba(249, 115, 22, 0.16);
+}
+
+/* Signature blaze-orange outlined action button */
+.hud-btn-orange {
+  background: linear-gradient(180deg, rgba(249, 115, 22, 0.16) 0%, rgba(194, 65, 12, 0.14) 100%);
+  border: 1px solid rgba(249, 115, 22, 0.72);
+  color: #fdba74;
+  box-shadow:
+    inset 0 1px 0 rgba(253, 186, 116, 0.25),
+    0 0 14px rgba(249, 115, 22, 0.15);
+  transition: all 150ms ease;
+}
+
+.hud-btn-orange:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(249, 115, 22, 0.3) 0%, rgba(234, 88, 12, 0.28) 100%);
+  border-color: #fb923c;
+  color: #fff7ed;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 237, 213, 0.35),
+    0 0 18px rgba(249, 115, 22, 0.32);
+}
+
+.hud-btn-cyan {
+  background: linear-gradient(180deg, rgba(34, 211, 238, 0.16) 0%, rgba(8, 145, 178, 0.14) 100%);
+  border: 1px solid rgba(34, 211, 238, 0.62);
+  color: #67e8f9;
+  box-shadow: inset 0 1px 0 rgba(165, 243, 252, 0.2), 0 0 12px rgba(34, 211, 238, 0.12);
+  transition: all 150ms ease;
+}
+
+.hud-btn-cyan:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(34, 211, 238, 0.28) 0%, rgba(8, 145, 178, 0.24) 100%);
+  border-color: #67e8f9;
+  color: #ecfeff;
+  box-shadow: 0 0 18px rgba(34, 211, 238, 0.28);
+}
+
+/* Radar reticle framing */
+.hud-radar-frame {
+  position: relative;
+  background-image:
+    radial-gradient(circle at 50% 52%, rgba(34, 211, 238, 0.06) 0%, transparent 62%),
+    linear-gradient(rgba(34, 211, 238, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(34, 211, 238, 0.05) 1px, transparent 1px);
+  background-size: 100% 100%, 28px 28px, 28px 28px;
+}
+
+/* Subtle tactical scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0a0e17;
+  background: #070b12;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 4px;
+  background: rgba(34, 211, 238, 0.25);
+  border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: rgba(34, 211, 238, 0.45);
 }
