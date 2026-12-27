@@ -51,6 +51,7 @@ export default function ProfileSetupView({
   const [lastShareCode, setLastShareCode] = useState('')
   const [steamApiKey, setSteamApiKey] = useState('')
   const [leetifyApiKey, setLeetifyApiKey] = useState('')
+  const [faceitApiKey, setFaceitApiKey] = useState('')
   const [companionUrl, setCompanionUrl] = useState(getCustomBackendUrl())
 
   const [busy, setBusy] = useState('')
@@ -76,6 +77,7 @@ export default function ProfileSetupView({
       setLastShareCode('')
       setSteamApiKey('')
       setLeetifyApiKey('')
+      setFaceitApiKey('')
     } else {
       setDisplayName(activeProfile.display_name || '')
       setSteamId(activeProfile.steam_id || '')
@@ -84,6 +86,7 @@ export default function ProfileSetupView({
       setLastShareCode(activeProfile.last_share_code || '')
       setSteamApiKey(activeProfile.steam_api_key || '')
       setLeetifyApiKey(activeProfile.leetify_api_key || '')
+      setFaceitApiKey(activeProfile.faceit_api_key || '')
     }
   }, [activeProfile, creatingNew, rankTiers])
 
@@ -108,6 +111,7 @@ export default function ProfileSetupView({
         last_share_code: cleanedShare,
         steam_api_key: steamApiKey.trim(),
         leetify_api_key: leetifyApiKey.trim(),
+        faceit_api_key: faceitApiKey.trim(),
       }
       if (creatingNew || !activeProfile) {
         await onCreateProfile(payload)
@@ -513,6 +517,29 @@ export default function ProfileSetupView({
                 className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
               />
             </label>
+
+            <div className="pt-2 border-t border-dashed border-[#18181b]/20 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono font-bold uppercase text-[#18181b]">
+                  FACEIT Data API Key <span className="font-normal text-[#52525b]">(optional — works on website!)</span>
+                </span>
+                <a
+                  href="https://developers.faceit.com/"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="drawful-btn-paper inline-flex items-center gap-1 px-2 py-0.5 text-[9.5px] font-mono font-bold"
+                >
+                  Get FACEIT Key <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              </div>
+              <input
+                type="password"
+                value={faceitApiKey}
+                onChange={(e) => setFaceitApiKey(e.target.value)}
+                placeholder="Paste free FACEIT Data API v4 key"
+                className="drawful-input w-full px-3 py-2 text-xs font-mono"
+              />
+            </div>
           </section>
 
           <section className="drawful-card p-5 flex items-center justify-between gap-4">

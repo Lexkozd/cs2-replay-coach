@@ -49,6 +49,7 @@ function serializeProfile(state, profile) {
     last_share_code: '',
     steam_api_key: '',
     leetify_api_key: '',
+    faceit_api_key: '',
     csstats_snapshot: null,
     ...profile,
     match_count: matchCount,
@@ -193,6 +194,7 @@ export const browserStore = {
     last_share_code = '',
     steam_api_key = '',
     leetify_api_key = '',
+    faceit_api_key = '',
   }) {
     const cleaned = String(display_name || '').trim()
     if (!cleaned) throw new Error('In-game CS2 display name is required.')
@@ -209,6 +211,7 @@ export const browserStore = {
       last_share_code: cleanedShareCode,
       steam_api_key: String(steam_api_key || '').trim(),
       leetify_api_key: String(leetify_api_key || '').trim(),
+      faceit_api_key: String(faceit_api_key || '').trim(),
       csstats_snapshot: null,
       created_at: now,
       updated_at: now,
@@ -245,6 +248,7 @@ export const browserStore = {
     }
     if (updates.steam_api_key !== undefined) profile.steam_api_key = String(updates.steam_api_key).trim()
     if (updates.leetify_api_key !== undefined) profile.leetify_api_key = String(updates.leetify_api_key).trim()
+    if (updates.faceit_api_key !== undefined) profile.faceit_api_key = String(updates.faceit_api_key).trim()
     if (updates.csstats_snapshot !== undefined) profile.csstats_snapshot = updates.csstats_snapshot
     profile.updated_at = new Date().toISOString()
     saveState(state)

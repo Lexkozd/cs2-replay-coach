@@ -34,6 +34,7 @@ class PlayerProfile(Base):
     last_share_code = Column(String, nullable=True)
     steam_api_key = Column(String, nullable=True)
     leetify_api_key = Column(String, nullable=True)
+    faceit_api_key = Column(String, nullable=True)
     csstats_snapshot_json = Column(Text, nullable=True)
 
     created_at = Column(DateTime, nullable=False, default=_utcnow)

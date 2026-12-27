@@ -278,6 +278,65 @@ function normalizeLeetifyMatch(m, steamId) {
     }
   }
 
+  let teams = Array.isArray(m.teams) ? m.teams : []
+  if (!teams.length && Array.isArray(m.stats) && m.stats.length) {
+    const buckets = new Map()
+    const totalRounds =
+      scoreTeam !== null && scoreEnemy !== null ? Number(scoreTeam) + Number(scoreEnemy) : 0
+    for (const s of m.stats) {
+      if (!s || typeof s !== 'object') continue
+      const tnum = s.initial_team_number ?? 0
+      const k = Number(s.total_kills ?? s.kills ?? 0)
+      const d = Number(s.total_deaths ?? s.deaths ?? 0)
+      const a = Number(s.total_assists ?? s.assists ?? 0)
+      const hs = Number(s.total_hs_kills ?? s.headshots ?? 0)
+      const dmg = Number(s.total_damage ?? 0)
+      const rds = Number(s.rounds_count ?? 0) || totalRounds
+      const adr = Number(s.dpr ?? 0) || (rds > 0 ? dmg / rds : 0)
+      const hsPct = Number(s.hs_pct ?? 0) || (k > 0 ? (hs / k) * 100 : 0)
+      const lrRaw = s.leetify_rating
+      const lrVal =
+        typeof lrRaw === 'number'
+          ? Math.round((Math.abs(lrRaw) <= 1 ? lrRaw * 100 : lrRaw) * 100) / 100
+          : null
+      if (!buckets.has(tnum)) buckets.set(tnum, [])
+      buckets.get(tnum).push({
+        name: s.name || s.steam64_id || 'Player',
+        steam_id: String(s.steam64_id || s.steamId || ''),
+        is_focus: String(s.steam64_id || s.steamId || '') === String(steamId || ''),
+        rating: lrVal,
+        adr: Math.round(adr * 10) / 10,
+        kills: k,
+        assists: a,
+        deaths: d,
+        diff: k - d,
+        kd: Math.round((k / Math.max(1, d)) * 100) / 100,
+        hs,
+        hs_pct: Math.round(hsPct * 10) / 10,
+        mvps: Number(s.mvps ?? 0),
+        multi_3k: Number(s.multi3k ?? 0),
+        multi_4k: Number(s.multi4k ?? 0),
+        multi_5k: Number(s.multi5k ?? 0),
+        util_dmg: Math.round(Number(s.he_foes_damage_avg ?? 0)),
+      })
+    }
+    const tsLookup = new Map()
+    if (Array.isArray(m.team_scores)) {
+      for (const ts of m.team_scores) {
+        if (ts) tsLookup.set(ts.team_number, ts.score)
+      }
+    }
+    teams = Array.from(buckets.entries()).map(([tnum, plist], idx) => {
+      plist.sort((p1, p2) => (p2.rating ?? -999) - (p1.rating ?? -999) || p2.kills - p1.kills)
+      return {
+        team_number: tnum,
+        name: plist[0]?.name ? `Team ${plist[0].name}` : `Team ${idx + 1}`,
+        score: tsLookup.has(tnum) ? tsLookup.get(tnum) : idx === 0 ? scoreTeam : scoreEnemy,
+        players: plist,
+      }
+    })
+  }
+
   return {
     ...m,
     id: matchId,
@@ -294,6 +353,7 @@ function normalizeLeetifyMatch(m, steamId) {
     deaths,
     assists,
     kda_display: kdaDisplay,
+    teams,
   }
 }
 
@@ -474,7 +534,11 @@ export const api = {
     if (!steam_id?.trim()) throw new Error('SteamID64 is required to fetch Leetify stats.')
     if (!api_key?.trim()) throw new Error('A Leetify Public API key is required (leetify.com/app/developer).')
     try {
-      const headers = { _leetify_key: api_key.trim(), Accept: 'application/json' }
+      const headers = {
+        _leetify_key: api_key.trim(),
+        Authorization: `Bearer ${api_key.trim()}`,
+        Accept: 'application/json',
+      }
       const profRes = await fetch(
         `https://api-public.cs-prod.leetify.com/v3/profile?steam64_id=${encodeURIComponent(steam_id.trim())}`,
         { headers },
@@ -766,6 +830,171 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ discord_webhook_url, app_base_url }),
     })
+  },
+
+  // FACEIT Official Data API v4 (CORS-enabled directly from GitHub Pages!)
+  fetchFaceitMatches: async ({ steam_id = '', nickname = '', api_key = '' }) => {
+    const key = String(api_key || '').trim()
+    if (!key) {
+      throw new Error('Enter a free FACEIT Data API key (developers.faceit.com) to load your FACEIT match history & demo links.')
+    }
+    const headers = { Authorization: `Bearer ${key}`, Accept: 'application/json' }
+
+    // 1. Resolve FACEIT player by SteamID64 or nickname
+    let playerUrl = ''
+    if (steam_id?.trim()) {
+      playerUrl = `https://open.faceit.com/data/v4/players?game=cs2&game_player_id=${encodeURIComponent(steam_id.trim())}`
+    } else if (nickname?.trim()) {
+      playerUrl = `https://open.faceit.com/data/v4/players?nickname=${encodeURIComponent(nickname.trim())}`
+    } else {
+      throw new Error('Provide your SteamID64 or FACEIT nickname to fetch FACEIT matches.')
+    }
+
+    const pRes = await fetch(playerUrl, { headers })
+    if (pRes.status === 401 || pRes.status === 403) {
+      throw new Error('FACEIT API key rejected (401/403). Create a free Client/Server API key at developers.faceit.com.')
+    }
+    if (pRes.status === 404) {
+      throw new Error('No FACEIT CS2 player found for this SteamID64 / nickname.')
+    }
+    if (!pRes.ok) throw new Error(`FACEIT API returned HTTP ${pRes.status}.`)
+    const player = await pRes.json()
+    const playerId = player.player_id
+
+    // 2. Fetch recent CS2 match history
+    const hRes = await fetch(
+      `https://open.faceit.com/data/v4/players/${encodeURIComponent(playerId)}/history?game=cs2&limit=20`,
+      { headers },
+    )
+    if (!hRes.ok) throw new Error(`FACEIT match history returned HTTP ${hRes.status}.`)
+    const hData = await hRes.json()
+    const items = Array.isArray(hData?.items) ? hData.items : []
+
+    const matches = items.map((m) => {
+      const f1 = m.teams?.faction1
+      const f2 = m.teams?.faction2
+      const inF1 = (f1?.players || []).some((p) => p.player_id === playerId)
+      const winnerFaction = m.results?.winner
+      const s1 = m.results?.score?.faction1
+      const s2 = m.results?.score?.faction2
+      const myScore = inF1 ? s1 : s2
+      const enemyScore = inF1 ? s2 : s1
+      const outcome =
+        winnerFaction && ((inF1 && winnerFaction === 'faction1') || (!inF1 && winnerFaction === 'faction2'))
+          ? 'WIN'
+          : winnerFaction
+          ? 'LOSS'
+          : ''
+      const durationMins =
+        m.started_at && m.finished_at
+          ? Math.max(1, Math.round((m.finished_at - m.started_at) / 60))
+          : null
+
+      return {
+        id: m.match_id,
+        source: 'faceit',
+        map_name: m.voting?.map?.pick?.[0] || m.competition_name || 'CS2 Match',
+        competition_name: m.competition_name || 'FACEIT 5v5',
+        finished_at: m.finished_at ? new Date(m.finished_at * 1000).toISOString() : null,
+        duration_mins: durationMins,
+        score_team: myScore ?? null,
+        score_enemy: enemyScore ?? null,
+        score_display: myScore !== undefined && enemyScore !== undefined ? `${myScore} - ${enemyScore}` : '',
+        outcome,
+        match_url: (m.faceit_url || '').replace('{lang}', 'en'),
+        demo_url: '',
+        teams: [
+          {
+            name: f1?.nickname || 'Faction 1',
+            score: s1 ?? '—',
+            players: (f1?.players || []).map((p) => ({
+              name: p.nickname,
+              steam_id: p.game_player_id || '',
+              avatar: p.avatar || '',
+              is_focus: p.player_id === playerId,
+            })),
+          },
+          {
+            name: f2?.nickname || 'Faction 2',
+            score: s2 ?? '—',
+            players: (f2?.players || []).map((p) => ({
+              name: p.nickname,
+              steam_id: p.game_player_id || '',
+              avatar: p.avatar || '',
+              is_focus: p.player_id === playerId,
+            })),
+          },
+        ],
+      }
+    })
+
+    return {
+      player: {
+        player_id: playerId,
+        nickname: player.nickname,
+        avatar: player.avatar,
+        elo: player.games?.cs2?.faceit_elo,
+        level: player.games?.cs2?.skill_level,
+      },
+      matches,
+    }
+  },
+
+  fetchFaceitMatchDetail: async ({ match_id, api_key, focus_player_id = '' }) => {
+    const key = String(api_key || '').trim()
+    if (!key || !match_id) return null
+    const headers = { Authorization: `Bearer ${key}`, Accept: 'application/json' }
+
+    const [detailRes, statsRes] = await Promise.all([
+      fetch(`https://open.faceit.com/data/v4/matches/${encodeURIComponent(match_id)}`, { headers }),
+      fetch(`https://open.faceit.com/data/v4/matches/${encodeURIComponent(match_id)}/stats`, { headers }),
+    ])
+
+    const detail = detailRes.ok ? await detailRes.json() : {}
+    const statsJson = statsRes.ok ? await statsRes.json() : {}
+    const round0 = statsJson?.rounds?.[0] || {}
+    const mapName = round0?.round_stats?.Map || detail?.voting?.map?.pick?.[0] || ''
+    const demoUrl = Array.isArray(detail?.demo_url) ? detail.demo_url[0] || '' : detail?.demo_url || ''
+
+    const teams = (round0?.teams || []).map((t) => {
+      const players = (t.players || []).map((p) => {
+        const ps = p.player_stats || {}
+        const k = Number(ps.Kills || 0)
+        const d = Number(ps.Deaths || 0)
+        const a = Number(ps.Assists || 0)
+        return {
+          name: p.nickname,
+          steam_id: p.player_id || '',
+          is_focus: p.player_id === focus_player_id,
+          rating: ps['K/R Ratio'] ? Number(ps['K/R Ratio']) : null,
+          adr: Number(ps.ADR || 0),
+          kills: k,
+          assists: a,
+          deaths: d,
+          diff: k - d,
+          kd: Number(ps['K/D Ratio'] || (k / Math.max(1, d)).toFixed(2)),
+          hs: Number(ps.Headshots || 0),
+          hs_pct: Number(ps['Headshots %'] || 0),
+          mvps: Number(ps.MVPs || 0),
+          multi_3k: Number(ps['Triple Kills'] || 0),
+          multi_4k: Number(ps['Quadro Kills'] || 0),
+          multi_5k: Number(ps['Penta Kills'] || 0),
+          util_dmg: Number(ps['Utility Damage'] || 0),
+        }
+      })
+      players.sort((x, y) => y.kills - x.kills)
+      return {
+        name: t.team_stats?.Team || t.team_id || 'Team',
+        score: t.team_stats?.['Final Score'] ?? '—',
+        players,
+      }
+    })
+
+    return {
+      map_name: mapName,
+      demo_url: demoUrl,
+      teams,
+    }
   },
 
   // Folder Watcher

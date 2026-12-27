@@ -79,6 +79,7 @@ class ProfileCreatePayload(BaseModel):
     last_share_code: str = ""
     steam_api_key: str = ""
     leetify_api_key: str = ""
+    faceit_api_key: str = ""
 
 
 class ProfileUpdatePayload(BaseModel):
@@ -89,6 +90,7 @@ class ProfileUpdatePayload(BaseModel):
     last_share_code: str | None = None
     steam_api_key: str | None = None
     leetify_api_key: str | None = None
+    faceit_api_key: str | None = None
     csstats_snapshot: dict[str, Any] | None = None
 
 
@@ -206,6 +208,7 @@ def _serialize_profile(db: Session, profile: PlayerProfile) -> dict[str, Any]:
         "last_share_code": profile.last_share_code or "",
         "steam_api_key": profile.steam_api_key or "",
         "leetify_api_key": profile.leetify_api_key or "",
+        "faceit_api_key": profile.faceit_api_key or "",
         "csstats_snapshot": _parse_csstats_json(profile.csstats_snapshot_json),
         "match_count": match_count,
         "created_at": profile.created_at.isoformat() if profile.created_at else None,
@@ -427,6 +430,7 @@ def create_profile(payload: ProfileCreatePayload, db: Session = Depends(get_db))
         last_share_code=cleaned_share_code or None,
         steam_api_key=payload.steam_api_key.strip() or None,
         leetify_api_key=payload.leetify_api_key.strip() or None,
+        faceit_api_key=payload.faceit_api_key.strip() or None,
         created_at=now,
         updated_at=now,
     )
@@ -467,6 +471,8 @@ def update_profile(profile_id: int, payload: ProfileUpdatePayload, db: Session =
         profile.steam_api_key = payload.steam_api_key.strip() or None
     if payload.leetify_api_key is not None:
         profile.leetify_api_key = payload.leetify_api_key.strip() or None
+    if payload.faceit_api_key is not None:
+        profile.faceit_api_key = payload.faceit_api_key.strip() or None
     if payload.csstats_snapshot is not None:
         profile.csstats_snapshot_json = json.dumps(payload.csstats_snapshot)
 

@@ -132,6 +132,64 @@ def _normalize_leetify_match(m: dict[str, Any], steam_id: str) -> dict[str, Any]
             out["deaths"] = int(deaths)
             out["assists"] = int(assists or 0)
             out["kda_display"] = f"{out['kills']}/{out['deaths']}/{out['assists']}"
+
+    # Build full 10-player split teams scoreboard when Leetify stats[] is present
+    if isinstance(stats_list, list) and stats_list:
+        team_buckets: dict[Any, list[dict[str, Any]]] = {}
+        for s in stats_list:
+            if not isinstance(s, dict):
+                continue
+            tnum = s.get("initial_team_number", 0)
+            k = int(s.get("total_kills", s.get("kills", 0)) or 0)
+            d = int(s.get("total_deaths", s.get("deaths", 0)) or 0)
+            a = int(s.get("total_assists", s.get("assists", 0)) or 0)
+            hs = int(s.get("total_hs_kills", s.get("headshots", 0)) or 0)
+            dmg = float(s.get("total_damage", 0) or 0)
+            rounds = int(s.get("rounds_count", 0) or 0) or (
+                (int(score_team or 0) + int(score_enemy or 0)) if (score_team is not None and score_enemy is not None) else 0
+            )
+            adr_val = float(s.get("dpr", 0) or 0) or (dmg / rounds if rounds > 0 else 0.0)
+            hs_pct = float(s.get("hs_pct", 0) or 0) or ((hs / k * 100.0) if k > 0 else 0.0)
+            lr_raw = s.get("leetify_rating")
+            lr_val = round(float(lr_raw) * 100, 2) if isinstance(lr_raw, (int, float)) and abs(float(lr_raw)) <= 1.0 else (round(float(lr_raw), 2) if isinstance(lr_raw, (int, float)) else None)
+            team_buckets.setdefault(tnum, []).append(
+                {
+                    "name": s.get("name") or s.get("steam64_id") or "Player",
+                    "steam_id": str(s.get("steam64_id") or s.get("steamId") or ""),
+                    "is_focus": str(s.get("steam64_id") or s.get("steamId") or "") == steam_id,
+                    "rating": lr_val,
+                    "adr": round(adr_val, 1),
+                    "kills": k,
+                    "assists": a,
+                    "deaths": d,
+                    "diff": k - d,
+                    "kd": round(k / max(1, d), 2),
+                    "hs": hs,
+                    "hs_pct": round(hs_pct, 1),
+                    "mvps": int(s.get("mvps", 0) or 0),
+                    "multi_3k": int(s.get("multi3k", 0) or 0),
+                    "multi_4k": int(s.get("multi4k", 0) or 0),
+                    "multi_5k": int(s.get("multi5k", 0) or 0),
+                    "util_dmg": int(s.get("he_foes_damage_avg", 0) or 0),
+                }
+            )
+        team_score_lookup = {}
+        if isinstance(m.get("team_scores"), list):
+            for ts in m["team_scores"]:
+                if isinstance(ts, dict):
+                    team_score_lookup[ts.get("team_number")] = ts.get("score")
+        teams = []
+        for idx, (tnum, plist) in enumerate(team_buckets.items()):
+            plist.sort(key=lambda p: (-(p["rating"] if p["rating"] is not None else -999), -p["kills"]))
+            teams.append(
+                {
+                    "team_number": tnum,
+                    "name": f"Team {plist[0]['name']}" if plist else f"Team {idx + 1}",
+                    "score": team_score_lookup.get(tnum, score_team if idx == 0 else score_enemy),
+                    "players": plist,
+                }
+            )
+        out["teams"] = teams
     return out
 
 

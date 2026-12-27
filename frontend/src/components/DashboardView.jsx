@@ -41,6 +41,7 @@ import {
   isBrowserMode,
   probeLocalCompanion,
 } from '../api'
+import DemoDownloadCenter from './DemoDownloadCenter'
 
 const RESULT_BADGE = {
   WIN: 'drawful-stamp drawful-stamp-green',
@@ -333,6 +334,9 @@ export default function DashboardView({
   onToggleLivePolling,
   onMonitorRefresh,
   onBatchCrawlComplete,
+  onProfileUpdated,
+  onLeetifyFetched,
+  onSteamMatchesChanged,
   onUploaded,
   onMatchUpdated,
   onDeleteMatch,
@@ -636,6 +640,20 @@ export default function DashboardView({
           </div>
         </button>
       </section>
+
+      {/* CS Demo Manager-Style Split Download Center (Valve / FACEIT / Leetify / Pending) */}
+      <DemoDownloadCenter
+        profile={profile}
+        matches={matches}
+        steamMatches={steamMatches}
+        leetifyMatches={leetifyMatches}
+        onProfileUpdated={onProfileUpdated}
+        onLeetifyFetched={onLeetifyFetched}
+        onUploaded={onUploaded}
+        onDownloadSteamMatch={onDownloadSteamMatch}
+        onDownloadLeetifyMatch={onDownloadLeetifyMatch}
+        onSteamMatchesChanged={onSteamMatchesChanged}
+      />
 
       {/* Top Row: Paste Download Link + Quick .dem Upload */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">

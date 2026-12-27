@@ -753,6 +753,11 @@ export default function App() {
             onToggleLivePolling={handleToggleLivePolling}
             onMonitorRefresh={refreshMonitor}
             onBatchCrawlComplete={handleUploaded}
+            onProfileUpdated={(updated) => {
+              setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+            }}
+            onLeetifyFetched={setLeetifyData}
+            onSteamMatchesChanged={setSteamMatches}
             onUploaded={handleUploaded}
             onMatchUpdated={handleMatchUpdated}
             onDeleteMatch={handleDeleteMatch}

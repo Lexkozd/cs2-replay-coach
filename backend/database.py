@@ -42,6 +42,7 @@ def _migrate_sqlite_columns() -> None:
             ("last_share_code", "VARCHAR"),
             ("steam_api_key", "VARCHAR"),
             ("leetify_api_key", "VARCHAR"),
+            ("faceit_api_key", "VARCHAR"),
             ("csstats_snapshot_json", "TEXT"),
         ],
         "matches": [
