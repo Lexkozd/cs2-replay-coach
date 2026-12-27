@@ -33,11 +33,11 @@ function formatRoundClock(tick, startTick, tickrate = 64) {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
-export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
+export default function Replay2DViewer({ matchDetail, onOpenUpload, initialRoundIdx = 0 }) {
   const [replay, setReplay] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [roundIdx, setRoundIdx] = useState(0)
+  const [roundIdx, setRoundIdx] = useState(initialRoundIdx)
   const [currentTick, setCurrentTick] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(1)
@@ -61,9 +61,10 @@ export default function Replay2DViewer({ matchDetail, onOpenUpload }) {
     api.getMatchReplay(matchDetail.id)
       .then((data) => {
         setReplay(data)
-        setRoundIdx(0)
-        const firstRound = data?.rounds?.[0]
-        setCurrentTick(firstRound ? firstRound.startTick : 0)
+        const clamped = Math.max(0, Math.min((data?.rounds?.length || 1) - 1, initialRoundIdx || 0))
+        setRoundIdx(clamped)
+        const targetRound = data?.rounds?.[clamped]
+        setCurrentTick(targetRound ? targetRound.startTick : 0)
       })
       .catch((err) => {
         setReplay(null)

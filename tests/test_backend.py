@@ -179,6 +179,25 @@ def test_steam_sync_and_external_stats_endpoints(client, monkeypatch):
     assert c_res.json()["display_name"] == "donk666"
     assert c_res.json()["aggregated_kpis"]["adr"] == 113.8
 
+    # Live monitor status & configure + batch demo crawl endpoint
+    mon_status = client.get("/api/monitor/status")
+    assert mon_status.status_code == 200
+    assert mon_status.json()["enabled"] is False
+
+    mon_cfg = client.post(
+        "/api/monitor/configure",
+        json={"enabled": False, "profile_id": profile["id"], "interval_seconds": 90},
+    )
+    assert mon_cfg.status_code == 200
+    assert mon_cfg.json()["interval_seconds"] == 90
+
+    batch_res = client.post(
+        "/api/stat-engine/crawl-demos",
+        json={"profile_id": profile["id"], "max_demos": 2},
+    )
+    assert batch_res.status_code == 200
+    assert "discovered_urls" in batch_res.json()
+
     client.delete(f"/api/steam/matches/{sm_id}")
 
 

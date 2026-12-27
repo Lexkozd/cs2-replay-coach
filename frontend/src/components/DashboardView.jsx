@@ -1,8 +1,11 @@
 import { useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
+  Bell,
+  BellRing,
   Check,
   CheckCircle2,
+  ClipboardList,
   ClipboardPaste,
   Copy,
   Download,
@@ -16,7 +19,11 @@ import {
   Loader2,
   Map as MapIcon,
   Pencil,
+  PlugZap,
+  Radar as RadarIcon,
+  RefreshCw,
   Search,
+  Send,
   Star,
   StickyNote,
   Tag,
@@ -30,6 +37,9 @@ import {
   formatMapName,
   formatOrdinal,
   formatShortDate,
+  getCustomBackendUrl,
+  isBrowserMode,
+  probeLocalCompanion,
 } from '../api'
 
 const RESULT_BADGE = {
@@ -318,6 +328,11 @@ export default function DashboardView({
   careerStats = null,
   rankTiers = [],
   downloadingKey = '',
+  monitorStatus = null,
+  livePolling = false,
+  onToggleLivePolling,
+  onMonitorRefresh,
+  onBatchCrawlComplete,
   onUploaded,
   onMatchUpdated,
   onDeleteMatch,
@@ -354,6 +369,89 @@ export default function DashboardView({
   const [viewMode, setViewMode] = useState('cards')
   const [editingId, setEditingId] = useState(null)
   const [copiedKey, setCopiedKey] = useState('')
+
+  // Multi-demo batch crawler & live post-match notification controls
+  const [batchBusy, setBatchBusy] = useState(false)
+  const [batchSummary, setBatchSummary] = useState('')
+  const [batchErr, setBatchErr] = useState('')
+  const [discordWebhook, setDiscordWebhook] = useState('')
+  const [webhookBusy, setWebhookBusy] = useState('')
+  const [webhookMsg, setWebhookMsg] = useState('')
+  const [probingLocal, setProbingLocal] = useState(false)
+
+  const needsCompanion = isBrowserMode() && !getCustomBackendUrl()
+
+  const handleBatchCrawl = async () => {
+    if (!profile) return
+    setBatchBusy(true)
+    setBatchErr('')
+    setBatchSummary('')
+    try {
+      const extraUrls = savedLinks.map((x) => x.url).filter(Boolean)
+      const res = await api.crawlAndScanDemos({
+        profile_id: profile.id,
+        max_demos: 5,
+        extra_urls: extraUrls,
+        rank_tier: profile.rank_tier,
+      })
+      const parts = [
+        `Found ${res.discovered_urls} online demo URL${res.discovered_urls === 1 ? '' : 's'}`,
+        `imported ${res.imported_count}`,
+        res.skipped_count ? `skipped ${res.skipped_count} already saved` : '',
+      ].filter(Boolean)
+      setBatchSummary(parts.join(' · ') + (res.notes?.length ? ` (${res.notes.join(' | ')})` : ''))
+      if (res.errors?.length) setBatchErr(res.errors.join(' | '))
+      if (onBatchCrawlComplete) await onBatchCrawlComplete(res)
+    } catch (err) {
+      setBatchErr(err.message || 'Batch demo crawl failed.')
+    } finally {
+      setBatchBusy(false)
+    }
+  }
+
+  const handleSaveMonitorWebhook = async (testOnly = false) => {
+    if (!profile) return
+    setWebhookBusy(testOnly ? 'test' : 'save')
+    setWebhookMsg('')
+    setBatchErr('')
+    const appBase = `${window.location.origin}${window.location.pathname}`
+    try {
+      if (testOnly) {
+        await api.testDiscordWebhook({
+          discord_webhook_url: discordWebhook,
+          app_base_url: appBase,
+        })
+        setWebhookMsg('Test post-match alert sent to Discord!')
+      } else {
+        await api.configureMonitor({
+          enabled: true,
+          profile_id: profile.id,
+          interval_seconds: 60,
+          discord_webhook_url: discordWebhook,
+          app_base_url: appBase,
+        })
+        setWebhookMsg('Live Monitor & Discord post-match alerts enabled (checks every 60s)!')
+        if (onMonitorRefresh) await onMonitorRefresh()
+      }
+    } catch (err) {
+      setBatchErr(err.message || 'Webhook action failed.')
+    } finally {
+      setWebhookBusy('')
+    }
+  }
+
+  const handleProbeLocalCrawler = async () => {
+    setProbingLocal(true)
+    setBatchErr('')
+    const res = await probeLocalCompanion('http://127.0.0.1:8000')
+    setProbingLocal(false)
+    if (res.ok) {
+      setBatchSummary(`Connected to local companion (${res.url})! Ready to batch-crawl demos & run live post-match alerts.`)
+      if (onMonitorRefresh) await onMonitorRefresh()
+    } else {
+      setBatchErr(res.error)
+    }
+  }
 
   const handleCopy = async (key, text) => {
     const ok = await copyTextToClipboard(text)
@@ -693,6 +791,138 @@ export default function DashboardView({
         </form>
       </div>
 
+      {/* Online Multi-Demo Batch Crawler & Live Post-Match Notifications */}
+      <section className="drawful-card-green p-5 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg text-[#18181b] flex items-center gap-2">
+              <RadarIcon className="w-5 h-5 text-[#22864b]" />
+              Online Multi-Demo Crawler &amp; Live Post-Match Alerts
+            </h2>
+            <p className="text-xs font-mono text-[#52525b] mt-0.5">
+              Batch-scan multiple online demos (Leetify, Steam &amp; pasted links) and get an instant clickable notification right after your live match finishes.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {needsCompanion && (
+              <button
+                type="button"
+                onClick={handleProbeLocalCrawler}
+                disabled={probingLocal}
+                className="drawful-btn-paper px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                {probingLocal ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlugZap className="w-3.5 h-3.5 text-[#e6007e]" />}
+                Connect Local Crawler
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleBatchCrawl}
+              disabled={batchBusy}
+              className="drawful-btn-ink px-3.5 py-1.5 text-[11px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              {batchBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              {batchBusy ? 'Scanning Demos...' : 'Crawl & Scan Online Demos'}
+            </button>
+            <button
+              type="button"
+              onClick={onToggleLivePolling}
+              className={`px-3.5 py-1.5 rounded-md border-2 text-[11px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer transition ${
+                livePolling
+                  ? 'bg-[#22864b] text-[#fffdf8] border-[#18181b] shadow-[2px_2px_0_#18181b]'
+                  : 'drawful-btn-paper'
+              }`}
+            >
+              {livePolling ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5 text-[#e6007e]" />}
+              {livePolling ? 'Live Monitor ON (60s)' : 'Enable Live Match Alerts'}
+            </button>
+          </div>
+        </div>
+
+        {batchSummary && (
+          <div className="rounded-md border-2 border-[#22864b] bg-[#fffdf8] px-3 py-2 text-xs font-mono text-[#1f7a44]">
+            {batchSummary}
+          </div>
+        )}
+        {webhookMsg && (
+          <div className="rounded-md border-2 border-[#22864b] bg-[#fffdf8] px-3 py-2 text-xs font-mono text-[#1f7a44]">
+            {webhookMsg}
+          </div>
+        )}
+        {batchErr && (
+          <div className="rounded-md border-2 border-[#b43c2c] bg-[#fff0ed] px-3 py-2 text-xs font-mono text-[#8f2418]">
+            {batchErr}
+          </div>
+        )}
+
+        {/* Optional Discord Webhook for clickable post-match demo links (safer than a Steam bot!) */}
+        <div className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b]/75 p-3.5 flex flex-col lg:flex-row lg:items-center gap-2.5">
+          <div className="flex-1 text-[11px] font-mono text-[#3f3f46]">
+            <strong className="text-[#18181b] uppercase">Post-Match Clickable Link (Discord Webhook):</strong>{' '}
+            Paste a Discord channel webhook to get an instant clickable link to your Round-by-Round Coach &amp; 2D Replay right after each match.
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <input
+              type="password"
+              value={discordWebhook}
+              onChange={(e) => setDiscordWebhook(e.target.value)}
+              placeholder="https://discord.com/api/webhooks/..."
+              className="drawful-input w-full sm:w-64 px-2.5 py-1.5 text-xs font-mono"
+            />
+            <button
+              type="button"
+              onClick={() => handleSaveMonitorWebhook(false)}
+              disabled={webhookBusy !== '' || !discordWebhook.trim()}
+              className="drawful-btn-paper px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase cursor-pointer disabled:opacity-45"
+            >
+              {webhookBusy === 'save' ? 'Saving...' : 'Save'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSaveMonitorWebhook(true)}
+              disabled={webhookBusy !== '' || !discordWebhook.trim()}
+              className="drawful-btn-magenta px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+            >
+              <Send className="w-3 h-3" />
+              Test
+            </button>
+          </div>
+        </div>
+
+        {/* Recent Auto-Scanned Match Alerts */}
+        {monitorStatus?.notifications?.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[10px] font-mono font-bold uppercase text-[#52525b]">
+              Recent Post-Match Alerts
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {monitorStatus.notifications.slice(0, 4).map((n) => (
+                <a
+                  key={n.id}
+                  href={n.review_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b] px-3 py-2 flex items-center justify-between gap-2 hover:bg-[#fff0f7] transition"
+                >
+                  <div className="min-w-0">
+                    <div className="font-display text-sm text-[#18181b] truncate">
+                      {formatMapName(n.map_name)} — {n.result} {n.score}
+                    </div>
+                    <div className="text-[10px] font-mono text-[#52525b]">
+                      K/D/A {n.kda} · ADR {Number(n.adr || 0).toFixed(1)} · Grade {n.grade}
+                    </div>
+                  </div>
+                  <span className="drawful-btn-ink px-2.5 py-1 text-[9.5px] font-mono font-bold uppercase inline-flex items-center gap-1 shrink-0">
+                    Review <ExternalLink className="w-2.5 h-2.5" />
+                  </span>
+                </a>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* Downloaded Demos Section */}
       <section className="drawful-card p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -848,6 +1078,7 @@ export default function DashboardView({
               const colorCfg = getColorConfig(m.color_tag)
               const isEditing = editingId === m.id
               const demoReplayUrl = buildDemoTabUrl(m.id, profile?.id, 'replay')
+              const demoRoundsUrl = buildDemoTabUrl(m.id, profile?.id, 'rounds')
               const demoInsightsUrl = buildDemoTabUrl(m.id, profile?.id, 'insights')
 
               return (
@@ -981,17 +1212,26 @@ export default function DashboardView({
                         className="drawful-btn-ink px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1.5"
                       >
                         <MapIcon className="w-3.5 h-3.5 text-[#e6007e]" />
-                        Open 2D Replay
+                        2D Replay
+                        <ExternalLink className="w-3 h-3 opacity-80" />
+                      </a>
+                      <a
+                        href={demoRoundsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="drawful-btn-magenta px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1"
+                      >
+                        <ClipboardList className="w-3.5 h-3.5" />
+                        Round Coach
                         <ExternalLink className="w-3 h-3 opacity-80" />
                       </a>
                       <a
                         href={demoInsightsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="drawful-btn-paper px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1"
+                        className="drawful-btn-paper px-2.5 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1"
                       >
                         Insights
-                        <ExternalLink className="w-3 h-3 opacity-70" />
                       </a>
                     </div>
 

@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
+  AlertTriangle,
   ArrowLeft,
   BarChart3,
   Check,
+  CheckCircle2,
+  ClipboardList,
   Loader2,
   Map as MapIcon,
   Pencil,
+  Play,
   Star,
   Tag,
   Users,
@@ -17,6 +21,7 @@ import {
   formatShortDate,
   ordinalSuffix,
 } from '../api'
+import { analyzeRoundsForCoach } from '../utils/roundCoach'
 import CoachingCards from './CoachingCards'
 import MatchDetailsTabs from './MatchDetailsTabs'
 import RadarComparisonChart from './RadarComparisonChart'
@@ -28,6 +33,13 @@ const RESULT_BADGE = {
   WIN: 'drawful-stamp drawful-stamp-green',
   LOSS: 'drawful-stamp drawful-stamp-coral',
   TIE: 'drawful-stamp text-[#52525b] bg-[#f3efe4]',
+}
+
+const VERDICT_STYLE = {
+  GREAT: { card: 'drawful-card-green', badge: 'drawful-stamp drawful-stamp-green', label: 'Great Round' },
+  SOLID: { card: 'drawful-card', badge: 'drawful-stamp text-[#2563eb] bg-[#eff6ff]', label: 'Solid' },
+  MISTAKE: { card: 'drawful-card-coral', badge: 'drawful-stamp drawful-stamp-coral', label: 'Fix / Mistake' },
+  QUIET: { card: 'drawful-card', badge: 'drawful-stamp text-[#52525b] bg-[#f3efe4]', label: 'Quiet' },
 }
 
 const COLOR_OPTIONS = [
@@ -47,15 +59,20 @@ export default function DemoWorkspacePage({
   rankTiers = [],
 }) {
   const [activeTab, setActiveTab] = useState(
-    ['replay', 'insights', 'scoreboard', 'customize'].includes(initialTab) ? initialTab : 'replay',
+    ['replay', 'rounds', 'insights', 'scoreboard', 'customize'].includes(initialTab)
+      ? initialTab
+      : 'replay',
   )
+  const [replayRoundIdx, setReplayRoundIdx] = useState(0)
+  const [roundFilter, setRoundFilter] = useState('ALL') // ALL | GREAT | MISTAKE
+
   const [matchDetail, setMatchDetail] = useState(null)
   const [insights, setInsights] = useState(null)
+  const [replayData, setReplayData] = useState(null)
   const [compareTier, setCompareTier] = useState('10k-15k (Blue)')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
-  // Inline customization state
   const [label, setLabel] = useState('')
   const [colorTag, setColorTag] = useState('')
   const [tags, setTags] = useState([])
@@ -71,9 +88,13 @@ export default function DemoWorkspacePage({
     try {
       const detail = await api.getMatch(matchId)
       const tier = tierOverride || detail.rank_tier || '10k-15k (Blue)'
-      const ins = await api.getMatchInsights(matchId, tier)
+      const [ins, rData] = await Promise.all([
+        api.getMatchInsights(matchId, tier),
+        api.getMatchReplay(matchId).catch(() => null),
+      ])
       setMatchDetail(detail)
       setInsights(ins)
+      setReplayData(rData)
       setCompareTier(tier)
       setLabel(detail.custom_label || '')
       setColorTag(detail.color_tag || '')
@@ -91,6 +112,18 @@ export default function DemoWorkspacePage({
   useEffect(() => {
     loadDemo()
   }, [loadDemo])
+
+  const roundCoach = useMemo(
+    () => analyzeRoundsForCoach(replayData, matchDetail),
+    [replayData, matchDetail],
+  )
+
+  const filteredRounds = useMemo(() => {
+    if (!roundCoach) return []
+    if (roundFilter === 'GREAT') return roundCoach.rounds.filter((r) => r.verdict === 'GREAT')
+    if (roundFilter === 'MISTAKE') return roundCoach.rounds.filter((r) => r.verdict === 'MISTAKE')
+    return roundCoach.rounds
+  }, [roundCoach, roundFilter])
 
   const handleChangeTier = async (newTier) => {
     setCompareTier(newTier)
@@ -137,6 +170,11 @@ export default function DemoWorkspacePage({
       setTags([...tags, cleaned])
     }
     setTagInput('')
+  }
+
+  const jumpToRoundReplay = (idx) => {
+    setReplayRoundIdx(idx)
+    setActiveTab('replay')
   }
 
   const dashboardHref = `${window.location.origin}${window.location.pathname}`
@@ -200,7 +238,8 @@ export default function DemoWorkspacePage({
         <nav className="flex flex-wrap items-center gap-1.5">
           {[
             { key: 'replay', label: '2D Replay', icon: MapIcon },
-            { key: 'insights', label: 'Coach Insights', icon: BarChart3 },
+            { key: 'rounds', label: 'Round Coach', icon: ClipboardList },
+            { key: 'insights', label: 'Insights', icon: BarChart3 },
             { key: 'scoreboard', label: 'Scoreboard', icon: Users },
             { key: 'customize', label: 'Label & Notes', icon: Pencil },
           ].map(({ key, label: tabLabel, icon: Icon }) => {
@@ -244,7 +283,6 @@ export default function DemoWorkspacePage({
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 lg:p-6 space-y-5">
         {/* Compact Pencil KPI Bar */}
         <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -271,7 +309,167 @@ export default function DemoWorkspacePage({
         </section>
 
         {activeTab === 'replay' && (
-          <Replay2DViewer matchDetail={matchDetail} />
+          <Replay2DViewer matchDetail={matchDetail} initialRoundIdx={replayRoundIdx} />
+        )}
+
+        {/* ROUND-BY-ROUND COACH TAB */}
+        {activeTab === 'rounds' && (
+          <div className="space-y-4">
+            {!roundCoach ? (
+              <div className="drawful-card p-10 text-center space-y-2">
+                <ClipboardList className="w-8 h-8 mx-auto text-[#e6007e]" />
+                <h2 className="font-display text-xl text-[#18181b]">Round Telemetry Unavailable</h2>
+                <p className="text-xs font-mono text-[#52525b]">
+                  Re-upload the CS2 <code className="text-[#e6007e] font-bold">.dem</code> file to generate round-by-round coaching &amp; 2D replay telemetry.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Round Coach Summary + Filter Bar */}
+                <section className="drawful-card p-5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-2xl text-[#18181b]">
+                        Round-by-Round Coach — {roundCoach.focusPlayerName}
+                      </h2>
+                      <p className="text-xs font-mono text-[#52525b] mt-0.5">
+                        Every round broken down into what you did right and what to fix, with 1-click jump to 2D Replay.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        ['ALL', `All (${roundCoach.totalRounds})`],
+                        ['GREAT', `Great (${roundCoach.greatRounds})`],
+                        ['MISTAKE', `Fix / Mistakes (${roundCoach.mistakeRounds})`],
+                      ].map(([key, text]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => setRoundFilter(key)}
+                          className={`px-3 py-1.5 rounded-md border-2 text-xs font-mono font-bold uppercase cursor-pointer ${
+                            roundFilter === key
+                              ? 'bg-[#18181b] text-[#fffdf8] border-[#18181b]'
+                              : 'bg-[#fffdf8] text-[#52525b] border-[#18181b]/30 hover:border-[#18181b]'
+                          }`}
+                        >
+                          {text}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center font-mono text-xs">
+                    <div className="rounded-md bg-[#f4fbf6] border border-[#22864b] p-2">
+                      <div className="text-[9.5px] uppercase text-[#52525b]">Opening Kills</div>
+                      <div className="font-bold text-[#1f7a44] text-sm">{roundCoach.openingKills}</div>
+                    </div>
+                    <div className="rounded-md bg-[#fff6f4] border border-[#c86455] p-2">
+                      <div className="text-[9.5px] uppercase text-[#52525b]">Opening Deaths</div>
+                      <div className="font-bold text-[#b43c2c] text-sm">{roundCoach.openingDeaths}</div>
+                    </div>
+                    <div className="rounded-md bg-[#fff6f4] border border-[#c86455] p-2">
+                      <div className="text-[9.5px] uppercase text-[#52525b]">Untraded Deaths</div>
+                      <div className="font-bold text-[#b43c2c] text-sm">{roundCoach.untradedDeaths}</div>
+                    </div>
+                    <div className="rounded-md bg-[#f4fbf6] border border-[#22864b] p-2">
+                      <div className="text-[9.5px] uppercase text-[#52525b]">Multi-Kill Rds</div>
+                      <div className="font-bold text-[#1f7a44] text-sm">{roundCoach.multiKillRounds}</div>
+                    </div>
+                    <div className="rounded-md bg-[#f6f4ee] border border-[#18181b]/30 p-2">
+                      <div className="text-[9.5px] uppercase text-[#52525b]">Survived</div>
+                      <div className="font-bold text-[#18181b] text-sm">{roundCoach.survivedRounds} / {roundCoach.totalRounds}</div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Per-Round Coaching Cards */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {filteredRounds.map((rd) => {
+                    const style = VERDICT_STYLE[rd.verdict] || VERDICT_STYLE.SOLID
+                    return (
+                      <article key={rd.round} className={`${style.card} p-4 space-y-3`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-display text-lg text-[#18181b]">
+                              Round {rd.round}
+                            </span>
+                            {rd.myTeam && (
+                              <span className="px-1.5 py-0.5 rounded bg-[#f0ece1] border border-[#18181b]/40 text-[10px] font-mono font-bold">
+                                {rd.myTeam}
+                              </span>
+                            )}
+                            {rd.winner && (
+                              <span className="text-[10.5px] font-mono text-[#52525b]">
+                                {rd.wonRound ? 'Won' : rd.lostRound ? 'Lost' : `${rd.winner} win`}
+                              </span>
+                            )}
+                            <span className={`text-[9px] ${style.badge}`}>{style.label}</span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => jumpToRoundReplay(rd.roundIdx)}
+                            className="drawful-btn-ink px-2.5 py-1 text-[10px] font-mono font-bold uppercase inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Play className="w-3 h-3 text-[#e6007e]" />
+                            2D Replay
+                          </button>
+                        </div>
+
+                        {/* Round Event Pills */}
+                        {rd.events.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {rd.events.map((ev, i) => (
+                              <span
+                                key={i}
+                                className={`px-2 py-0.5 rounded border text-[10px] font-mono font-bold ${
+                                  ev.isKill
+                                    ? 'bg-[#f4fbf6] border-[#22864b] text-[#1f7a44]'
+                                    : 'bg-[#fff0ed] border-[#b43c2c] text-[#b43c2c]'
+                                }`}
+                              >
+                                {ev.clock} · {ev.isKill ? `Killed ${ev.otherName}` : `Killed by ${ev.otherName}`} ({ev.weapon}{ev.hs ? ' HS' : ''})
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* What You Did Right */}
+                        {rd.whatWentRight.length > 0 && (
+                          <div className="space-y-1">
+                            {rd.whatWentRight.map((txt, i) => (
+                              <div key={i} className="flex items-start gap-2 text-xs font-mono text-[#1f7a44]">
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                <span>{txt}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* What You Did Wrong / How to Fix */}
+                        {rd.whatWentWrong.length > 0 && (
+                          <div className="space-y-1">
+                            {rd.whatWentWrong.map((txt, i) => (
+                              <div key={i} className="flex items-start gap-2 text-xs font-mono text-[#b43c2c]">
+                                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                                <span>{txt}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {rd.whatWentRight.length === 0 && rd.whatWentWrong.length === 0 && (
+                          <p className="text-xs font-mono text-[#71717a]">
+                            Standard low-contact round — jump to 2D Replay to review rotations and positioning.
+                          </p>
+                        )}
+                      </article>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+          </div>
         )}
 
         {activeTab === 'insights' && insights && (

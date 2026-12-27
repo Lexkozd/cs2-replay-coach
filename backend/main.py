@@ -23,6 +23,11 @@ from backend.external_stats import (
     fetch_leetify_profile,
     fetch_steam_cs2_stats,
 )
+from backend.live_monitor import (
+    crawl_and_scan_online_demos,
+    live_monitor,
+    send_discord_notification,
+)
 from backend.models import Match, MatchReplay, PlayerProfile, PlayerStat, RankBenchmark, SteamMatch
 from backend.parser import (
     DEMOPARSER2_AVAILABLE,
@@ -133,6 +138,30 @@ class StatEngineCrawlPayload(BaseModel):
     query: str
     steam_api_key: str = ""
     leetify_api_key: str = ""
+
+
+class CrawlDemosPayload(BaseModel):
+    profile_id: int
+    max_demos: int = 5
+    extra_urls: list[str] = []
+    rank_tier: str = ""
+
+
+class LiveMonitorConfigPayload(BaseModel):
+    enabled: bool = False
+    profile_id: int | None = None
+    interval_seconds: int = 60
+    discord_webhook_url: str | None = None
+    app_base_url: str | None = None
+
+
+class LiveMonitorCheckPayload(BaseModel):
+    profile_id: int | None = None
+
+
+class TestWebhookPayload(BaseModel):
+    discord_webhook_url: str
+    app_base_url: str = "https://lexkozd.github.io/cs2-replay-coach/"
 
 
 class MatchUpdatePayload(BaseModel):
@@ -899,6 +928,77 @@ def stat_engine_crawl(payload: StatEngineCrawlPayload):
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/stat-engine/crawl-demos")
+def stat_engine_crawl_demos(payload: CrawlDemosPayload, db: Session = Depends(get_db)):
+    profile = db.query(PlayerProfile).filter(PlayerProfile.id == payload.profile_id).first()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Player profile not found.")
+    return crawl_and_scan_online_demos(
+        db=db,
+        profile=profile,
+        save_parsed_match_fn=_save_parsed_match,
+        serialize_match_fn=_serialize_match_summary,
+        max_demos=max(1, min(10, int(payload.max_demos or 5))),
+        extra_urls=payload.extra_urls,
+        rank_tier=payload.rank_tier,
+    )
+
+
+# ---------- Live Match Auto-Monitor & Notifications ----------
+
+live_monitor.bind_helpers(_save_parsed_match, _serialize_match_summary)
+
+
+@app.get("/api/monitor/status")
+def get_monitor_status():
+    return live_monitor.status()
+
+
+@app.post("/api/monitor/configure")
+def configure_monitor(payload: LiveMonitorConfigPayload):
+    return live_monitor.configure(
+        enabled=payload.enabled,
+        profile_id=payload.profile_id,
+        interval_seconds=payload.interval_seconds,
+        discord_webhook_url=payload.discord_webhook_url,
+        app_base_url=payload.app_base_url,
+    )
+
+
+@app.post("/api/monitor/check-now")
+def monitor_check_now(payload: LiveMonitorCheckPayload | None = None, db: Session = Depends(get_db)):
+    pid = payload.profile_id if payload else None
+    return live_monitor.check_now(db, profile_id=pid)
+
+
+@app.post("/api/monitor/test-webhook")
+def monitor_test_webhook(payload: TestWebhookPayload):
+    ok, msg = send_discord_notification(
+        payload.discord_webhook_url,
+        {
+            "map_name": "de_mirage",
+            "result": "WIN",
+            "score_team": 13,
+            "score_enemy": 9,
+            "kills": 22,
+            "deaths": 14,
+            "assists": 6,
+            "adr": 92.4,
+            "kast_pct": 77.3,
+            "grade": "A",
+        },
+        {
+            "summary": "Test notification from CS2 Replay Coach 2 — your post-match alerts are ready!",
+            "strengths": [{"label": "KAST %"}],
+            "focus_areas": [{"label": "Untraded Deaths %"}],
+        },
+        payload.app_base_url,
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"ok": True, "detail": msg}
 
 
 # ---------- Watcher ----------

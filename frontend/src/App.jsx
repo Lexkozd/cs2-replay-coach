@@ -83,6 +83,8 @@ export default function App() {
   const [downloadNotice, setDownloadNotice] = useState('')
   const [error, setError] = useState('')
   const [watcherModalOpen, setWatcherModalOpen] = useState(false)
+  const [monitorStatus, setMonitorStatus] = useState(null)
+  const [livePolling, setLivePolling] = useState(false)
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) || null
   const leetifyMatches = useMemo(
@@ -239,6 +241,118 @@ export default function App() {
     }
     bootstrap()
   }, [demoId, bootstrap])
+
+  // Refresh live monitor status & poll every 60s when Live Match Alerts are enabled
+  const refreshMonitor = useCallback(async () => {
+    const st = await api.getMonitorStatus()
+    setMonitorStatus(st)
+  }, [])
+
+  useEffect(() => {
+    if (demoId) return
+    refreshMonitor()
+  }, [demoId, refreshMonitor])
+
+  const fireBrowserNotification = useCallback((notif) => {
+    if (!notif) return
+    setDownloadNotice(
+      `Live match finished: ${formatMapName(notif.map_name)} (${notif.result} ${notif.score}) — click Review in Post-Match Alerts!`,
+    )
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        const n = new Notification(
+          `CS2 Match Ready: ${formatMapName(notif.map_name)} (${notif.result} ${notif.score})`,
+          {
+            body: `K/D/A ${notif.kda} · ADR ${Number(notif.adr || 0).toFixed(1)} · Click to open Round-by-Round Coach!`,
+          },
+        )
+        n.onclick = () => {
+          if (notif.review_url) window.open(notif.review_url, '_blank', 'noopener,noreferrer')
+        }
+      } catch {
+        // ignore OS notification error
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!livePolling || !activeProfile || demoId) return
+    let cancelled = false
+    const runCheck = async () => {
+      try {
+        const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
+        if (canBackend) {
+          const res = await api.checkMonitorNow(activeProfile.id)
+          if (cancelled) return
+          if (res?.status) setMonitorStatus(res.status)
+          if (res?.new_notifications?.length > 0) {
+            res.new_notifications.forEach(fireBrowserNotification)
+            const [profileList, matchList] = await Promise.all([
+              api.getProfiles(),
+              api.getMatches(activeProfile.id),
+            ])
+            if (!cancelled) {
+              setProfiles(profileList)
+              setMatches(Array.isArray(matchList) ? matchList : [])
+            }
+          }
+        } else if (activeProfile.leetify_api_key && activeProfile.steam_id) {
+          // Browser-only mode: poll Leetify for newly finished match
+          const prevFirstId = leetifyData?.recent_matches?.[0]?.id
+          const latest = await api.fetchLeetifyStats({
+            steam_id: activeProfile.steam_id,
+            api_key: activeProfile.leetify_api_key,
+          })
+          if (cancelled) return
+          const newFirst = latest?.recent_matches?.[0]
+          setLeetifyData(latest)
+          if (prevFirstId && newFirst && newFirst.id && newFirst.id !== prevFirstId) {
+            fireBrowserNotification({
+              map_name: newFirst.map_name,
+              result: newFirst.outcome || 'MATCH',
+              score: newFirst.score_display || '',
+              kda: newFirst.kda_display || '',
+              adr: 0,
+              review_url: newFirst.replay_url || newFirst.match_url || '',
+            })
+          }
+        }
+      } catch {
+        // keep polling quietly
+      }
+    }
+    const timer = setInterval(runCheck, 60000)
+    return () => {
+      cancelled = true
+      clearInterval(timer)
+    }
+  }, [livePolling, activeProfile, demoId, leetifyData, fireBrowserNotification])
+
+  const handleToggleLivePolling = async () => {
+    const next = !livePolling
+    if (next && typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      try {
+        await Notification.requestPermission()
+      } catch {
+        // ignore
+      }
+    }
+    setLivePolling(next)
+    const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
+    if (canBackend && activeProfile) {
+      try {
+        const st = await api.configureMonitor({
+          enabled: next,
+          profile_id: activeProfile.id,
+          interval_seconds: 60,
+          app_base_url: `${window.location.origin}${window.location.pathname}`,
+        })
+        setMonitorStatus(st)
+      } catch {
+        // local timer still works
+      }
+    }
+  }
 
   // Dedicated New-Tab Demo Workspace (?demo=<id>)
   if (demoId) {
@@ -634,6 +748,11 @@ export default function App() {
             careerStats={careerStats}
             rankTiers={rankTiers}
             downloadingKey={downloadingKey}
+            monitorStatus={monitorStatus}
+            livePolling={livePolling}
+            onToggleLivePolling={handleToggleLivePolling}
+            onMonitorRefresh={refreshMonitor}
+            onBatchCrawlComplete={handleUploaded}
             onUploaded={handleUploaded}
             onMatchUpdated={handleMatchUpdated}
             onDeleteMatch={handleDeleteMatch}

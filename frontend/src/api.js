@@ -690,6 +690,84 @@ export const api = {
     }
   },
 
+  // Multi-Demo Online Crawler + Live Match Monitor & Notifications
+  crawlAndScanDemos: async ({ profile_id, max_demos = 5, extra_urls = [], rank_tier = '' }) => {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
+      throw new Error(
+        'Batch downloading & parsing multiple online .dem.bz2 demos requires your local crawler (run Start-CS2ReplayCoach.bat and click Connect Local Crawler).',
+      )
+    }
+    return requestJson(`${base}/api/stat-engine/crawl-demos`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile_id, max_demos, extra_urls, rank_tier }),
+    })
+  },
+  getMonitorStatus: async () => {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
+      return {
+        enabled: false,
+        browser_only: true,
+        discord_webhook_configured: false,
+        last_check_at: null,
+        last_check_summary: '',
+        notifications: [],
+      }
+    }
+    try {
+      return await requestJson(`${base}/api/monitor/status`)
+    } catch {
+      return {
+        enabled: false,
+        browser_only: true,
+        discord_webhook_configured: false,
+        last_check_at: null,
+        last_check_summary: '',
+        notifications: [],
+      }
+    }
+  },
+  configureMonitor: async (payload) => {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
+      throw new Error('Server-side background monitoring & Discord webhooks require Start-CS2ReplayCoach.bat locally.')
+    }
+    return requestJson(`${base}/api/monitor/configure`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  },
+  checkMonitorNow: async (profileId) => {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
+      throw new Error('Live backend scan requires Start-CS2ReplayCoach.bat locally.')
+    }
+    return requestJson(`${base}/api/monitor/check-now`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profile_id: profileId ?? null }),
+    })
+  },
+  testDiscordWebhook: async ({ discord_webhook_url, app_base_url }) => {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
+      throw new Error('Sending Discord webhooks requires Start-CS2ReplayCoach.bat locally.')
+    }
+    return requestJson(`${base}/api/monitor/test-webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ discord_webhook_url, app_base_url }),
+    })
+  },
+
   // Folder Watcher
   getWatcherStatus: async () => {
     const mode = await detectMode()
