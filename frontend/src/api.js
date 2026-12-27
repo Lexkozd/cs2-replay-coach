@@ -125,9 +125,20 @@ export async function probeLocalCompanion(url = 'http://127.0.0.1:8000') {
   }
 }
 
+function isStaticPagesUrl(url) {
+  try {
+    const u = new URL(url)
+    return u.hostname.endsWith('github.io')
+  } catch {
+    return false
+  }
+}
+
 export function getCustomBackendUrl() {
   try {
-    return (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '')
+    const val = (localStorage.getItem(BACKEND_URL_KEY) || '').trim().replace(/\/+$/, '')
+    if (!val || isStaticPagesUrl(val)) return ''
+    return val
   } catch {
     return ''
   }
@@ -136,7 +147,7 @@ export function getCustomBackendUrl() {
 export function setCustomBackendUrl(url) {
   try {
     const cleaned = String(url || '').trim().replace(/\/+$/, '')
-    if (cleaned) localStorage.setItem(BACKEND_URL_KEY, cleaned)
+    if (cleaned && !isStaticPagesUrl(cleaned)) localStorage.setItem(BACKEND_URL_KEY, cleaned)
     else localStorage.removeItem(BACKEND_URL_KEY)
   } catch {
     // ignore
@@ -442,15 +453,24 @@ export const api = {
 
   // External Stats (Leetify & Steam Lifetime)
   fetchLeetifyStats: async ({ steam_id, api_key }) => {
-    const base = externalApiBase()
-    if (!isBrowserMode() || base) {
-      return requestJson(`${base}/api/external/leetify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ steam_id, api_key }),
-      })
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'server' || base) {
+      try {
+        return await requestJson(`${base}/api/external/leetify`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ steam_id, api_key }),
+        })
+      } catch (err) {
+        // If backend/companion returned 404/405 or network error, fall through to direct browser Leetify API (CORS-enabled)
+        const msg = String(err?.message || '')
+        if (!msg.includes('(404)') && !msg.includes('(405)') && !msg.toLowerCase().includes('fetch')) {
+          throw err
+        }
+      }
     }
-    // Attempt direct browser request to Leetify Public API first
+    // Direct browser request to Leetify Public API (Access-Control-Allow-Origin: *)
     if (!steam_id?.trim()) throw new Error('SteamID64 is required to fetch Leetify stats.')
     if (!api_key?.trim()) throw new Error('A Leetify Public API key is required (leetify.com/app/developer).')
     try {
@@ -489,14 +509,15 @@ export const api = {
     } catch (err) {
       if (err.message?.includes('Leetify API') || err.message?.includes('No public')) throw err
       throw new Error(
-        'Leetify blocked the direct browser request (CORS). Run Start-CS2ReplayCoach.bat locally or configure the Companion Backend URL in the Settings tab.',
+        'Leetify blocked the direct browser request (CORS). Run Start-CS2ReplayCoach.bat locally or configure the Companion Backend URL in Profile Setup.',
       )
     }
   },
 
   fetchSteamLifetimeStats: async ({ steam_id, api_key }) => {
-    const base = externalApiBase()
-    if (isBrowserMode() && !base) {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
       throw new Error(
         'Steam Web API blocks direct browser requests (CORS). Run Start-CS2ReplayCoach.bat locally or set your Companion Backend URL in Profile Setup.',
       )
@@ -514,29 +535,49 @@ export const api = {
     if (!cleaned) {
       throw new Error('Enter a SteamID64, Steam profile URL, or FACEIT nickname to crawl.')
     }
-    const base = externalApiBase()
-    if (!isBrowserMode() || base) {
-      return requestJson(`${base}/api/stat-engine/crawl`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          query: cleaned,
-          steam_api_key,
-          leetify_api_key,
-        }),
-      })
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    let backendOutdatedHint = ''
+
+    if (mode === 'server' || base) {
+      try {
+        return await requestJson(`${base}/api/stat-engine/crawl`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            query: cleaned,
+            steam_api_key,
+            leetify_api_key,
+          }),
+        })
+      } catch (err) {
+        const msg = String(err?.message || '')
+        // Gracefully fall back instead of throwing "Request failed (405)" if local server is an older build or unreachable
+        if (msg.includes('(404)') || msg.includes('(405)')) {
+          backendOutdatedHint =
+            'Your local server needs a quick restart (close & re-run Start-CS2ReplayCoach.bat) to activate the new Steam & FACEIT web crawlers.'
+        } else if (msg.toLowerCase().includes('fetch') || msg.toLowerCase().includes('network')) {
+          backendOutdatedHint =
+            'Could not reach local crawler — run Start-CS2ReplayCoach.bat to enable Steam & FACEIT web crawling.'
+        } else {
+          throw err
+        }
+      }
     }
 
-    // Standalone GitHub Pages fallback: run CORS-friendly Leetify crawl directly & report companion status for HTML crawlers
+    // In-browser fallback crawler: runs CORS-friendly Leetify crawl directly & reports clear status for HTML crawlers
     const sidMatch = cleaned.match(/\b(7656\d{13})\b/)
     const resolvedSteamId = sidMatch ? sidMatch[1] : ''
+    const companionMsg =
+      backendOutdatedHint ||
+      'Requires local crawler (Start-CS2ReplayCoach.bat) — browsers block cross-origin HTML/FACEIT crawling.'
     const sources = [
       {
         id: 'steam_web',
         name: 'Steam Community Crawler',
         status: 'needs_companion',
         latency_ms: 0,
-        detail: 'Requires local crawler (Start-CS2ReplayCoach.bat) — browsers block cross-origin Steam HTML crawling.',
+        detail: companionMsg,
         url: resolvedSteamId ? `https://steamcommunity.com/profiles/${resolvedSteamId}/` : '',
       },
       {
@@ -544,7 +585,7 @@ export const api = {
         name: 'FACEIT CS2 Crawler',
         status: 'needs_companion',
         latency_ms: 0,
-        detail: 'Requires local crawler (Start-CS2ReplayCoach.bat) — FACEIT API omits browser CORS headers.',
+        detail: companionMsg,
         url: '',
       },
     ]
@@ -593,7 +634,7 @@ export const api = {
       status: steam_api_key?.trim() ? 'needs_companion' : 'skipped',
       latency_ms: 0,
       detail: steam_api_key?.trim()
-        ? 'Requires local crawler (Start-CS2ReplayCoach.bat) for Valve Web API CORS.'
+        ? companionMsg
         : 'Add a Steam Web API key in Profile Setup.',
       url: '',
     })

@@ -320,6 +320,7 @@ def health_check():
     return {
         "status": "ok",
         "demoparser2_available": DEMOPARSER2_AVAILABLE,
+        "crawler_available": True,
         "parser_engine": "node-demoparser2",
         "rank_tiers": RANK_TIERS,
     }
