@@ -277,6 +277,25 @@ def test_dem_upload_saves_replay_2d_and_insights(client, monkeypatch):
     assert len(replay_data["rounds"]) >= 1
     assert len(replay_data["rounds"][0]["frames"]) == 2
 
+    # Customize match label, color tag, tags, notes, and favorite
+    patch_res = client.patch(
+        f"/api/matches/{match_id}",
+        json={
+            "custom_label": "5-Stack Mirage Comeback",
+            "color_tag": "magenta",
+            "tags": ["Clutch", "5-Stack", "VOD Review"],
+            "notes": "Fix A-ramp smoke timing on round 7",
+            "is_favorite": True,
+        },
+    )
+    assert patch_res.status_code == 200
+    patched_match = patch_res.json()
+    assert patched_match["custom_label"] == "5-Stack Mirage Comeback"
+    assert patched_match["color_tag"] == "magenta"
+    assert patched_match["tags"] == ["Clutch", "5-Stack", "VOD Review"]
+    assert patched_match["notes"] == "Fix A-ramp smoke timing on round 7"
+    assert patched_match["is_favorite"] is True
+
     # Cleanup
     assert client.delete(f"/api/profiles/{profile['id']}").status_code == 200
     assert client.get("/api/matches").json() == []

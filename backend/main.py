@@ -128,6 +128,27 @@ class ExternalSteamStatsPayload(BaseModel):
     api_key: str
 
 
+class MatchUpdatePayload(BaseModel):
+    custom_label: str | None = None
+    color_tag: str | None = None
+    tags: list[str] | None = None
+    notes: str | None = None
+    is_favorite: bool | None = None
+    rank_tier: str | None = None
+
+
+def _parse_tags_json(raw: str | None) -> list[str]:
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        if isinstance(parsed, list):
+            return [str(t).strip() for t in parsed if str(t).strip()][:12]
+    except Exception:
+        pass
+    return []
+
+
 def _parse_csstats_json(raw: str | None) -> dict[str, Any] | None:
     if not raw:
         return None
@@ -210,6 +231,12 @@ def _serialize_match_summary(db: Session, match: Match) -> dict[str, Any]:
         "kd_ratio": focus.kd_ratio if focus else 0.0,
         "adr": focus.adr if focus else 0.0,
         "kast_pct": focus.kast_pct if focus else 0.0,
+        "hs_pct": focus.hs_pct if focus else 0.0,
+        "custom_label": match.custom_label or "",
+        "color_tag": match.color_tag or "",
+        "tags": _parse_tags_json(match.tags_json),
+        "notes": match.notes or "",
+        "is_favorite": bool(match.is_favorite),
         "overall_percentile": insights.get("overall_percentile", 50.0),
         "grade": insights.get("grade", "B"),
     }
@@ -612,6 +639,41 @@ async def upload_demo(
         "insights": insights,
         "crowd_peers_added": peers_added,
     }
+
+
+@app.patch("/api/matches/{match_id}")
+def update_match(match_id: int, payload: MatchUpdatePayload, db: Session = Depends(get_db)):
+    match = db.query(Match).filter(Match.id == match_id).first()
+    if not match:
+        raise HTTPException(status_code=404, detail="Match not found.")
+
+    if payload.custom_label is not None:
+        match.custom_label = payload.custom_label.strip()[:80] or None
+    if payload.color_tag is not None:
+        cleaned_color = payload.color_tag.strip().lower()
+        if cleaned_color in {"", "magenta", "green", "coral", "gold", "blue"}:
+            match.color_tag = cleaned_color or None
+    if payload.tags is not None:
+        cleaned_tags = []
+        seen = set()
+        for t in payload.tags:
+            val = str(t).strip()[:28]
+            if val and val.lower() not in seen:
+                cleaned_tags.append(val)
+                seen.add(val.lower())
+        match.tags_json = json.dumps(cleaned_tags[:12])
+    if payload.notes is not None:
+        match.notes = payload.notes.strip()[:1000] or None
+    if payload.is_favorite is not None:
+        match.is_favorite = bool(payload.is_favorite)
+    if payload.rank_tier is not None:
+        if payload.rank_tier not in RANK_TIERS:
+            raise HTTPException(status_code=400, detail=f"Invalid rank tier. Choose from: {RANK_TIERS}")
+        match.rank_tier = payload.rank_tier
+
+    db.commit()
+    db.refresh(match)
+    return _serialize_match_summary(db, match)
 
 
 @app.delete("/api/matches/{match_id}")

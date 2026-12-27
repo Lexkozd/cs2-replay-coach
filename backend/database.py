@@ -33,22 +33,32 @@ def get_db():
 
 
 def _migrate_sqlite_columns() -> None:
-    """Safely add new optional columns to existing SQLite player_profiles tables."""
+    """Safely add new optional columns to existing SQLite tables."""
     if not str(engine.url).startswith("sqlite"):
         return
-    new_columns = [
-        ("steam_auth_code", "VARCHAR"),
-        ("last_share_code", "VARCHAR"),
-        ("steam_api_key", "VARCHAR"),
-        ("leetify_api_key", "VARCHAR"),
-        ("csstats_snapshot_json", "TEXT"),
-    ]
+    migrations = {
+        "player_profiles": [
+            ("steam_auth_code", "VARCHAR"),
+            ("last_share_code", "VARCHAR"),
+            ("steam_api_key", "VARCHAR"),
+            ("leetify_api_key", "VARCHAR"),
+            ("csstats_snapshot_json", "TEXT"),
+        ],
+        "matches": [
+            ("custom_label", "VARCHAR"),
+            ("color_tag", "VARCHAR"),
+            ("tags_json", "TEXT"),
+            ("notes", "TEXT"),
+            ("is_favorite", "BOOLEAN NOT NULL DEFAULT 0"),
+        ],
+    }
     with engine.begin() as conn:
-        rows = conn.execute(text("PRAGMA table_info(player_profiles)")).fetchall()
-        existing = {row[1] for row in rows}
-        for col_name, col_type in new_columns:
-            if col_name not in existing:
-                conn.execute(text(f"ALTER TABLE player_profiles ADD COLUMN {col_name} {col_type}"))
+        for table_name, cols in migrations.items():
+            rows = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
+            existing = {row[1] for row in rows}
+            for col_name, col_type in cols:
+                if col_name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_type}"))
 
 
 def init_db():

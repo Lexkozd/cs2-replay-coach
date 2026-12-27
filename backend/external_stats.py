@@ -47,17 +47,90 @@ def fetch_leetify_profile(steam_id: str, api_key: str) -> dict[str, Any]:
             if m_res.status_code == 200 and m_res.content:
                 raw_matches = m_res.json()
                 if isinstance(raw_matches, list):
-                    recent_matches = raw_matches[:12]
+                    recent_matches = raw_matches[:15]
                 elif isinstance(raw_matches, dict):
-                    recent_matches = (raw_matches.get("matches") or raw_matches.get("data") or [])[:12]
+                    recent_matches = (raw_matches.get("matches") or raw_matches.get("data") or [])[:15]
         except Exception:
             pass
+
+    raw_list = recent_matches or (profile.get("recent_matches") or [])[:15]
+    normalized = [_normalize_leetify_match(m, sid) for m in raw_list if isinstance(m, dict)]
 
     return {
         "steam64_id": sid,
         "profile": profile,
-        "recent_matches": recent_matches or (profile.get("recent_matches") or [])[:12],
+        "recent_matches": normalized,
     }
+
+
+def _normalize_leetify_match(m: dict[str, Any], steam_id: str) -> dict[str, Any]:
+    """Attach consistent score, K/D/A, outcome, replay_url, and match_url fields."""
+    out = dict(m)
+    match_id = str(m.get("id") or m.get("gameId") or m.get("match_id") or "")
+    out["id"] = match_id
+    out["map_name"] = m.get("map_name") or m.get("mapName") or m.get("map") or "unknown"
+    out["data_source"] = m.get("data_source") or m.get("dataSource") or "matchmaking"
+    out["finished_at"] = m.get("finished_at") or m.get("finishedAt") or m.get("date") or None
+    out["replay_url"] = m.get("replay_url") or m.get("replayUrl") or m.get("demo_url") or ""
+    out["match_url"] = f"https://leetify.com/app/match-details/{match_id}" if match_id else ""
+
+    # Find focus player inside stats list if available
+    player_row = None
+    stats_list = m.get("stats")
+    if isinstance(stats_list, list):
+        for s in stats_list:
+            if isinstance(s, dict) and str(s.get("steam64_id") or s.get("steamId") or "") == steam_id:
+                player_row = s
+                break
+
+    score_team = None
+    score_enemy = None
+    raw_score = m.get("score")
+    if isinstance(raw_score, (list, tuple)) and len(raw_score) >= 2:
+        score_team, score_enemy = raw_score[0], raw_score[1]
+    elif isinstance(m.get("team_scores"), list) and len(m["team_scores"]) >= 2:
+        ts = m["team_scores"]
+        my_team_num = player_row.get("initial_team_number") if player_row else None
+        if my_team_num is not None:
+            mine = next((t.get("score") for t in ts if t.get("team_number") == my_team_num), None)
+            theirs = next((t.get("score") for t in ts if t.get("team_number") != my_team_num), None)
+            if mine is not None and theirs is not None:
+                score_team, score_enemy = mine, theirs
+        if score_team is None:
+            score_team = ts[0].get("score")
+            score_enemy = ts[1].get("score")
+
+    out["score_team"] = score_team
+    out["score_enemy"] = score_enemy
+    out["score_display"] = (
+        f"{score_team}-{score_enemy}"
+        if score_team is not None and score_enemy is not None
+        else ""
+    )
+
+    raw_outcome = str(m.get("outcome") or m.get("result") or "").upper()
+    if raw_outcome in {"WIN", "W"}:
+        outcome = "WIN"
+    elif raw_outcome in {"LOSS", "L", "LOSE"}:
+        outcome = "LOSS"
+    elif raw_outcome in {"TIE", "DRAW", "T"}:
+        outcome = "TIE"
+    elif score_team is not None and score_enemy is not None:
+        outcome = "WIN" if score_team > score_enemy else ("LOSS" if score_team < score_enemy else "TIE")
+    else:
+        outcome = ""
+    out["outcome"] = outcome
+
+    if player_row:
+        kills = player_row.get("total_kills", player_row.get("kills"))
+        deaths = player_row.get("total_deaths", player_row.get("deaths"))
+        assists = player_row.get("total_assists", player_row.get("assists"))
+        if kills is not None and deaths is not None:
+            out["kills"] = int(kills)
+            out["deaths"] = int(deaths)
+            out["assists"] = int(assists or 0)
+            out["kda_display"] = f"{out['kills']}/{out['deaths']}/{out['assists']}"
+    return out
 
 
 def fetch_steam_cs2_stats(steam_id: str, api_key: str) -> dict[str, Any]:

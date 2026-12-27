@@ -118,6 +118,91 @@ async function requestJson(url, options = {}) {
   return res.json()
 }
 
+function normalizeLeetifyMatch(m, steamId) {
+  if (!m || typeof m !== 'object') return m
+  const matchId = String(m.id || m.gameId || m.match_id || '')
+  const mapName = m.map_name || m.mapName || m.map || 'unknown'
+  const dataSource = m.data_source || m.dataSource || 'matchmaking'
+  const finishedAt = m.finished_at || m.finishedAt || m.date || null
+  const replayUrl = m.replay_url || m.replayUrl || m.demo_url || ''
+  const matchUrl = matchId ? `https://leetify.com/app/match-details/${matchId}` : ''
+
+  let playerRow = null
+  if (Array.isArray(m.stats)) {
+    playerRow =
+      m.stats.find((s) => s && String(s.steam64_id || s.steamId || '') === String(steamId || '')) ||
+      null
+  }
+
+  let scoreTeam = m.score_team ?? null
+  let scoreEnemy = m.score_enemy ?? null
+  if (scoreTeam === null && Array.isArray(m.score) && m.score.length >= 2) {
+    scoreTeam = m.score[0]
+    scoreEnemy = m.score[1]
+  } else if (scoreTeam === null && Array.isArray(m.team_scores) && m.team_scores.length >= 2) {
+    const myTeamNum = playerRow?.initial_team_number
+    if (myTeamNum !== undefined && myTeamNum !== null) {
+      const mine = m.team_scores.find((t) => t.team_number === myTeamNum)
+      const theirs = m.team_scores.find((t) => t.team_number !== myTeamNum)
+      if (mine && theirs) {
+        scoreTeam = mine.score
+        scoreEnemy = theirs.score
+      }
+    }
+    if (scoreTeam === null) {
+      scoreTeam = m.team_scores[0]?.score ?? null
+      scoreEnemy = m.team_scores[1]?.score ?? null
+    }
+  }
+
+  const scoreDisplay =
+    m.score_display ||
+    (scoreTeam !== null && scoreEnemy !== null ? `${scoreTeam}-${scoreEnemy}` : '')
+
+  const rawOutcome = String(m.outcome || m.result || '').toUpperCase()
+  let outcome = ''
+  if (rawOutcome === 'WIN' || rawOutcome === 'W') outcome = 'WIN'
+  else if (rawOutcome === 'LOSS' || rawOutcome === 'L' || rawOutcome === 'LOSE') outcome = 'LOSS'
+  else if (rawOutcome === 'TIE' || rawOutcome === 'DRAW' || rawOutcome === 'T') outcome = 'TIE'
+  else if (scoreTeam !== null && scoreEnemy !== null) {
+    outcome = scoreTeam > scoreEnemy ? 'WIN' : scoreTeam < scoreEnemy ? 'LOSS' : 'TIE'
+  }
+
+  let kdaDisplay = m.kda_display || ''
+  let kills = m.kills
+  let deaths = m.deaths
+  let assists = m.assists
+  if (!kdaDisplay && playerRow) {
+    const k = playerRow.total_kills ?? playerRow.kills
+    const d = playerRow.total_deaths ?? playerRow.deaths
+    const a = playerRow.total_assists ?? playerRow.assists ?? 0
+    if (k !== undefined && d !== undefined) {
+      kills = Number(k)
+      deaths = Number(d)
+      assists = Number(a)
+      kdaDisplay = `${kills}/${deaths}/${assists}`
+    }
+  }
+
+  return {
+    ...m,
+    id: matchId,
+    map_name: mapName,
+    data_source: dataSource,
+    finished_at: finishedAt,
+    replay_url: replayUrl,
+    match_url: matchUrl,
+    score_team: scoreTeam,
+    score_enemy: scoreEnemy,
+    score_display: scoreDisplay,
+    outcome,
+    kills,
+    deaths,
+    assists,
+    kda_display: kdaDisplay,
+  }
+}
+
 export const api = {
   getHealth: async () => {
     const mode = await detectMode()
@@ -210,6 +295,15 @@ export const api = {
       body: formData,
     })
   },
+  updateMatch: async (matchId, payload) => {
+    const mode = await detectMode()
+    if (mode === 'browser') return browserStore.updateMatch(matchId, payload)
+    return requestJson(`/api/matches/${matchId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  },
   deleteMatch: async (matchId) => {
     const mode = await detectMode()
     if (mode === 'browser') return browserStore.deleteMatch(matchId)
@@ -288,10 +382,26 @@ export const api = {
         throw new Error(`Leetify API returned HTTP ${profRes.status}.`)
       }
       const profile = await profRes.json()
+      let recentMatches = []
+      try {
+        const mRes = await fetch(
+          `https://api-public.cs-prod.leetify.com/v3/profile/matches?steam64_id=${encodeURIComponent(steam_id.trim())}`,
+          { headers },
+        )
+        if (mRes.ok) {
+          const rawM = await mRes.json()
+          if (Array.isArray(rawM)) recentMatches = rawM.slice(0, 15)
+          else if (Array.isArray(rawM?.matches)) recentMatches = rawM.matches.slice(0, 15)
+          else if (Array.isArray(rawM?.data)) recentMatches = rawM.data.slice(0, 15)
+        }
+      } catch {
+        // Fallback to profile.recent_matches
+      }
+      const rawList = recentMatches.length ? recentMatches : (profile.recent_matches || []).slice(0, 15)
       return {
         steam64_id: steam_id.trim(),
         profile,
-        recent_matches: (profile.recent_matches || []).slice(0, 12),
+        recent_matches: rawList.map((rm) => normalizeLeetifyMatch(rm, steam_id.trim())),
       }
     } catch (err) {
       if (err.message?.includes('Leetify API') || err.message?.includes('No public')) throw err

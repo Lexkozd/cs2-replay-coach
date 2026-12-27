@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileCode2,
   FolderOpen,
   FolderSync,
@@ -10,7 +11,6 @@ import {
   Loader2,
   PlugZap,
   Settings,
-  Upload,
   UploadCloud,
 } from 'lucide-react'
 import { api, formatMapName, getCustomBackendUrl, isBrowserMode, probeLocalCompanion } from '../api'
@@ -22,10 +22,13 @@ export default function EmptyMatchUpload({
   rankTiers,
   steamMatches = [],
   leetifyMatches = [],
+  downloadingKey = '',
   onUploaded,
   onOpenWatcher,
   onOpenSettings,
   onCompanionConnected,
+  onDownloadSteamMatch,
+  onDownloadLeetifyMatch,
 }) {
   const [file, setFile] = useState(null)
   const [dragActive, setDragActive] = useState(false)
@@ -113,7 +116,6 @@ export default function EmptyMatchUpload({
 
   return (
     <div className="max-w-3xl mx-auto py-4 lg:py-8 space-y-6">
-      {/* Mascot Hero Header */}
       <div className="text-center space-y-2">
         <img
           src={OWL_URL}
@@ -133,7 +135,6 @@ export default function EmptyMatchUpload({
         </p>
       </div>
 
-      {/* Browser CORS Notice + 1-Click Companion Check */}
       {needsCompanion && (
         <div className="drawful-card-magenta p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1 text-xs font-mono text-[#18181b]">
@@ -175,7 +176,6 @@ export default function EmptyMatchUpload({
         </div>
       )}
 
-      {/* Synced Steam & Leetify Games Strip */}
       {hasSyncedGames && (
         <section className="drawful-card-gold p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -187,78 +187,84 @@ export default function EmptyMatchUpload({
             </span>
           </div>
           <p className="text-xs font-mono text-[#52525b]">
-            Download a match in CS2 below, then drop the saved <code className="font-bold text-[#e6007e]">.dem</code> file into the box underneath to unlock full 2D replay &amp; coaching.
+            Click Download below to fetch your match, then drop the saved <code className="font-bold text-[#e6007e]">.dem</code> into the box underneath to unlock 2D replay, scores, &amp; custom labels.
           </p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {steamMatches.map((sm) => (
-              <div
-                key={`empty-sm-${sm.id}`}
-                className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b] p-3 flex flex-col justify-between gap-2"
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[10px] font-bold uppercase text-[#e6007e]">
-                      Steam Share Code
-                    </span>
-                    <span className="font-mono text-[9.5px] text-[#52525b]">
-                      ID {sm.match_id_decoded || '—'}
-                    </span>
+            {steamMatches.map((sm) => {
+              const dlKey = `steam-${sm.id}`
+              const isBusy = downloadingKey === dlKey
+              return (
+                <div
+                  key={`empty-sm-${sm.id}`}
+                  className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b] p-3 flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] font-bold uppercase text-[#e6007e]">
+                        Steam Share Code
+                      </span>
+                      <span className="font-mono text-[9.5px] text-[#52525b]">
+                        ID {sm.match_id_decoded || '—'}
+                      </span>
+                    </div>
+                    <div className="font-mono text-[11px] font-bold text-[#18181b] mt-1 break-all">
+                      {sm.share_code}
+                    </div>
                   </div>
-                  <div className="font-mono text-[11px] font-bold text-[#18181b] mt-1 break-all">
-                    {sm.share_code}
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
-                  {sm.steam_launch_url && (
-                    <a
-                      href={sm.steam_launch_url}
-                      className="flex-1 drawful-btn-paper px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1"
-                    >
-                      <Download className="w-3 h-3" />
-                      Download in CS2
-                    </a>
-                  )}
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="drawful-btn-ink px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1 cursor-pointer"
+                    disabled={isBusy}
+                    onClick={() => onDownloadSteamMatch && onDownloadSteamMatch(sm)}
+                    className="w-full drawful-btn-paper px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Upload className="w-3 h-3" />
-                    Pick .dem
+                    {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3 text-[#e6007e]" />}
+                    {isBusy ? 'Downloading...' : sm.demo_url ? 'Download Demo' : 'Download in CS2'}
                   </button>
                 </div>
-              </div>
-            ))}
+              )
+            })}
 
-            {leetifyMatches.slice(0, 6).map((rm, idx) => (
-              <div
-                key={`empty-lf-${rm.id || idx}`}
-                className="rounded-lg bg-[#f4fbf6] border-2 border-[#18181b] p-3 flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="font-display text-sm text-[#18181b] flex items-center gap-1.5 truncate">
-                    <Globe className="w-3.5 h-3.5 text-[#22864b] shrink-0" />
-                    {formatMapName(rm.map_name || rm.map || 'CS2 Match')}
-                  </div>
-                  <div className="text-[10.5px] font-mono text-[#52525b] truncate">
-                    {rm.outcome || rm.result || 'Recent'} · {rm.data_source || rm.dataSource || 'Leetify'}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="drawful-btn-paper px-2.5 py-1 text-[10px] font-mono font-bold uppercase shrink-0 cursor-pointer"
+            {leetifyMatches.slice(0, 6).map((rm, idx) => {
+              const dlKey = `leetify-${rm.id || idx}`
+              const isBusy = downloadingKey === dlKey
+              return (
+                <div
+                  key={`empty-lf-${rm.id || idx}`}
+                  className="rounded-lg bg-[#f4fbf6] border-2 border-[#18181b] p-3 flex items-center justify-between gap-2"
                 >
-                  Upload .dem
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0">
+                    <div className="font-display text-sm text-[#18181b] flex items-center gap-1.5 truncate">
+                      <Globe className="w-3.5 h-3.5 text-[#22864b] shrink-0" />
+                      {formatMapName(rm.map_name || rm.map || 'CS2 Match')}
+                    </div>
+                    <div className="text-[10.5px] font-mono text-[#52525b] truncate">
+                      {rm.outcome || 'Recent'} {rm.score_display ? `· ${rm.score_display}` : ''}{' '}
+                      {rm.kda_display ? `· ${rm.kda_display}` : ''}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => onDownloadLeetifyMatch && onDownloadLeetifyMatch(rm, dlKey)}
+                    className="drawful-btn-paper px-2.5 py-1 text-[10px] font-mono font-bold uppercase inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : rm.replay_url ? (
+                      <Download className="w-3 h-3 text-[#22864b]" />
+                    ) : (
+                      <ExternalLink className="w-3 h-3 text-[#22864b]" />
+                    )}
+                    {rm.replay_url ? 'Download' : 'Leetify'}
+                  </button>
+                </div>
+              )
+            })}
           </div>
         </section>
       )}
 
-      {/* Drag & Drop Form */}
       <form onSubmit={handleSubmit} className="drawful-card p-6 space-y-5">
         {error && (
           <div className="flex items-start gap-2 rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] p-3 text-xs font-mono text-[#8f2418]">

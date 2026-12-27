@@ -1,25 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  CheckCircle2,
   ChevronDown,
-  Download,
+  FolderDown,
   Gauge,
   Globe,
   LayoutGrid,
-  List,
   Loader2,
   Map as MapIcon,
   Pencil,
   Plus,
   RefreshCw,
   Settings,
-  Trash2,
-  Upload,
+  Star,
+  Tag,
   User,
+  X,
 } from 'lucide-react'
 import {
   api,
   formatMapName,
-  formatOrdinal,
   formatShortDate,
   getCustomBackendUrl,
   isBrowserMode,
@@ -27,6 +27,7 @@ import {
 } from './api'
 import CoachingCards from './components/CoachingCards'
 import DemoUploadModal from './components/DemoUploadModal'
+import DownloadedDemosView from './components/DownloadedDemosView'
 import EmptyMatchUpload from './components/EmptyMatchUpload'
 import ExternalStatsView from './components/ExternalStatsView'
 import MatchDetailsTabs from './components/MatchDetailsTabs'
@@ -47,9 +48,9 @@ const RESULT_BADGE = {
 
 const NAV_TABS = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
+  { key: 'downloaded', label: 'Downloaded', icon: FolderDown },
   { key: 'replay', label: '2D Replay', icon: MapIcon },
   { key: 'external', label: 'External Stats', icon: Globe },
-  { key: 'matches', label: 'Matches', icon: List },
   { key: 'benchmarks', label: 'Benchmarks', icon: Gauge },
   { key: 'settings', label: 'Settings', icon: Settings },
 ]
@@ -146,213 +147,6 @@ function BenchmarksView({ rankTiers, selectedTier, onChangeTier }) {
   )
 }
 
-function MatchesTableView({
-  matches,
-  steamMatches = [],
-  leetifyMatches = [],
-  selectedId,
-  onSelect,
-  onDelete,
-  onOpenUpload,
-  onOpenSettings,
-}) {
-  return (
-    <div className="space-y-4">
-      <section className="drawful-card overflow-hidden">
-        <div className="px-5 py-4 border-b-2 border-[#18181b] flex flex-wrap items-center justify-between gap-3 bg-[#f0ece1]">
-          <div>
-            <h2 className="font-display text-xl text-[#18181b]">
-              Analyzed .dem Matches
-            </h2>
-            <p className="text-xs font-mono text-[#52525b] mt-0.5">
-              {matches.length} {matches.length === 1 ? 'demo' : 'demos'} analyzed
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenUpload}
-            className="drawful-btn-ink inline-flex items-center gap-1.5 px-3.5 py-2 font-mono text-xs font-bold uppercase cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Upload .dem
-          </button>
-        </div>
-
-        {matches.length === 0 ? (
-          <div className="py-10 text-center text-xs font-mono text-[#52525b]">
-            No <code className="text-[#e6007e] font-bold">.dem</code> demos uploaded for this profile yet.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#f9f7f2] text-[10px] font-mono font-bold uppercase tracking-wider text-[#52525b]">
-                  <th className="px-4 py-2.5">Map</th>
-                  <th className="px-3 py-2.5">Result</th>
-                  <th className="px-3 py-2.5">Rank Tier</th>
-                  <th className="px-3 py-2.5 text-right">K/D/A</th>
-                  <th className="px-3 py-2.5 text-right">ADR</th>
-                  <th className="px-3 py-2.5 text-right">KAST</th>
-                  <th className="px-3 py-2.5 text-right">Overall</th>
-                  <th className="px-3 py-2.5 text-right">Played</th>
-                  <th className="px-4 py-2.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {matches.map((m) => (
-                  <tr
-                    key={m.id}
-                    onClick={() => onSelect(m.id)}
-                    className={`border-t border-[#18181b]/12 cursor-pointer transition ${
-                      m.id === selectedId ? 'bg-[#fff0f7]' : 'hover:bg-[#f6f4ee]'
-                    }`}
-                  >
-                    <td className="px-4 py-3 font-display text-sm text-[#18181b]">
-                      {formatMapName(m.map_name)}
-                    </td>
-                    <td className="px-3 py-3">
-                      <span className={`text-[9.5px] ${RESULT_BADGE[m.result] || RESULT_BADGE.TIE}`}>
-                        {m.result} {m.score_team}-{m.score_enemy}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-xs font-mono text-[#52525b] whitespace-nowrap">{m.rank_tier}</td>
-                    <td className="px-3 py-3 text-xs font-mono text-right text-[#18181b]">
-                      {m.kills}/{m.deaths}/{m.assists}
-                    </td>
-                    <td className="px-3 py-3 text-xs font-mono font-bold text-right text-[#e6007e]">
-                      {m.adr.toFixed(1)}
-                    </td>
-                    <td className="px-3 py-3 text-xs font-mono text-right text-[#18181b]">
-                      {m.kast_pct.toFixed(1)}%
-                    </td>
-                    <td className="px-3 py-3 text-xs font-display text-right text-[#1f7a44]">
-                      {formatOrdinal(m.overall_percentile)}
-                    </td>
-                    <td className="px-3 py-3 text-[11px] font-mono text-right text-[#52525b]">
-                      {formatShortDate(m.played_at)}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          onDelete(m.id)
-                        }}
-                        className="p-1.5 rounded hover:bg-[#fff0ed] text-[#71717a] hover:text-[#b43c2c] transition cursor-pointer"
-                        aria-label="Delete match"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-
-      {/* Synced Steam & Leetify Matches */}
-      <section className="drawful-card-gold overflow-hidden">
-        <div className="px-5 py-4 border-b-2 border-[#18181b] flex flex-wrap items-center justify-between gap-3 bg-[#fff3d1]">
-          <div>
-            <h3 className="font-display text-lg text-[#18181b]">
-              Synced Games (Steam &amp; Leetify)
-            </h3>
-            <p className="text-xs font-mono text-[#52525b] mt-0.5">
-              {steamMatches.length} Steam share code{steamMatches.length === 1 ? '' : 's'} · {leetifyMatches.length} Leetify recent
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="drawful-btn-paper px-3 py-1.5 text-xs font-mono font-bold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Settings className="w-3.5 h-3.5" />
-            Manage Sync
-          </button>
-        </div>
-
-        {steamMatches.length === 0 && leetifyMatches.length === 0 ? (
-          <div className="py-8 text-center text-xs font-mono text-[#52525b]">
-            No synced Steam share codes or Leetify matches yet. Add your share code or Leetify key in Settings.
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#fffbf0] text-[10px] font-mono font-bold uppercase text-[#52525b]">
-                  <th className="px-4 py-2.5">Source</th>
-                  <th className="px-3 py-2.5">Match / Code</th>
-                  <th className="px-3 py-2.5">Status / Outcome</th>
-                  <th className="px-4 py-2.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {steamMatches.map((sm) => (
-                  <tr key={`tbl-sm-${sm.id}`} className="border-t border-[#18181b]/15 text-xs">
-                    <td className="px-4 py-3">
-                      <span className="drawful-stamp drawful-stamp-magenta text-[9px]">Steam</span>
-                    </td>
-                    <td className="px-3 py-3 font-mono font-bold text-[#18181b] whitespace-nowrap">
-                      {sm.share_code}
-                    </td>
-                    <td className="px-3 py-3 font-mono text-[#52525b]">
-                      {sm.status} {sm.match_id_decoded ? `· ID ${sm.match_id_decoded}` : ''}
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
-                      {sm.steam_launch_url && (
-                        <a
-                          href={sm.steam_launch_url}
-                          className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase"
-                        >
-                          <Download className="w-3 h-3" />
-                          Download in CS2
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        onClick={onOpenUpload}
-                        className="drawful-btn-ink inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
-                      >
-                        <Upload className="w-3 h-3" />
-                        Analyze .dem
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {leetifyMatches.map((rm, idx) => (
-                  <tr key={`tbl-lf-${rm.id || idx}`} className="border-t border-[#18181b]/15 text-xs">
-                    <td className="px-4 py-3">
-                      <span className="drawful-stamp drawful-stamp-green text-[9px]">Leetify</span>
-                    </td>
-                    <td className="px-3 py-3 font-display text-[#18181b]">
-                      {formatMapName(rm.map_name || rm.map || 'CS2 Match')}
-                    </td>
-                    <td className="px-3 py-3 font-mono text-[#52525b]">
-                      {rm.outcome || rm.result || 'Recent'} · {rm.data_source || rm.dataSource || 'matchmaking'}
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={onOpenUpload}
-                        className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
-                      >
-                        <Upload className="w-3 h-3" />
-                        Upload .dem
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
-    </div>
-  )
-}
-
 export default function App() {
   const [rankTiers, setRankTiers] = useState([
     '0-5k (Grey)',
@@ -380,6 +174,8 @@ export default function App() {
   const [trends, setTrends] = useState(null)
   const [loading, setLoading] = useState(true)
   const [panelLoading, setPanelLoading] = useState(false)
+  const [downloadingKey, setDownloadingKey] = useState('')
+  const [downloadNotice, setDownloadNotice] = useState('')
   const [error, setError] = useState('')
   const [uploadState, setUploadState] = useState({ open: false, tab: 'upload' })
 
@@ -408,7 +204,6 @@ export default function App() {
       setSteamMatches([])
     }
 
-    // Non-blocking Leetify recent matches fetch when user configured API key + SteamID64
     if (profile.leetify_api_key && profile.steam_id) {
       api.fetchLeetifyStats({
         steam_id: profile.steam_id,
@@ -543,7 +338,7 @@ export default function App() {
         })
         if (Array.isArray(res?.matches)) setSteamMatches(res.matches)
       } catch {
-        // Non-blocking: user can inspect errors inside Settings > Steam Sync
+        // Non-blocking
       }
     }
   }, [])
@@ -592,10 +387,30 @@ export default function App() {
   const handleSelectMatch = async (matchId) => {
     if (!activeProfile) return
     setSelectedMatchId(matchId)
-    if (activeNav === 'matches') setActiveNav('dashboard')
+    if (activeNav === 'downloaded') setActiveNav('dashboard')
     const match = matches.find((m) => m.id === matchId)
     const tier = compareTier || match?.rank_tier || activeProfile.rank_tier
     await loadMatchData(activeProfile.id, matchId, tier)
+  }
+
+  const handleOpenReplayForMatch = async (matchId) => {
+    if (!activeProfile) return
+    setSelectedMatchId(matchId)
+    setActiveNav('replay')
+    const match = matches.find((m) => m.id === matchId)
+    const tier = compareTier || match?.rank_tier || activeProfile.rank_tier
+    await loadMatchData(activeProfile.id, matchId, tier)
+  }
+
+  const handleMatchUpdated = async (updatedSummary) => {
+    setMatches((prev) => prev.map((m) => (m.id === updatedSummary.id ? updatedSummary : m)))
+    if (matchDetail?.id === updatedSummary.id) {
+      setMatchDetail((prev) => (prev ? { ...prev, ...updatedSummary } : prev))
+      if (activeProfile && updatedSummary.rank_tier && updatedSummary.rank_tier !== compareTier) {
+        setCompareTier(updatedSummary.rank_tier)
+        await loadMatchData(activeProfile.id, updatedSummary.id, updatedSummary.rank_tier)
+      }
+    }
   }
 
   const handleChangeTier = async (newTier) => {
@@ -605,11 +420,11 @@ export default function App() {
     }
   }
 
-  const handleUploaded = async (result) => {
+  const handleUploaded = async (result, targetNav = 'dashboard') => {
     if (!activeProfile) return
     const profileList = await api.getProfiles()
     setProfiles(profileList)
-    setActiveNav('dashboard')
+    setActiveNav(targetNav)
     if (result?.match?.id) {
       const nextTier = result.match.rank_tier || compareTier
       setCompareTier(nextTier)
@@ -651,6 +466,111 @@ export default function App() {
       }
     } catch (err) {
       setError(err.message || 'Failed to delete match.')
+    }
+  }
+
+  const handleDownloadSteamMatch = async (sm) => {
+    if (!activeProfile || !sm) return
+    const key = `steam-${sm.id}`
+    setError('')
+    setDownloadNotice('')
+
+    // If a direct demo URL is attached AND we have a live backend/companion, download & analyze directly into Downloaded!
+    const canBackendDownload = !isBrowserMode() || Boolean(getCustomBackendUrl())
+    if (sm.demo_url && canBackendDownload) {
+      setDownloadingKey(key)
+      try {
+        const res = await api.downloadAndAnalyzeDemo({
+          profile_id: activeProfile.id,
+          demo_url: sm.demo_url,
+          rank_tier: activeProfile.rank_tier,
+          steam_match_id: sm.id,
+        })
+        setDownloadNotice(
+          `Downloaded & added ${formatMapName(res.match.map_name)} (${res.match.score_team}-${res.match.score_enemy}) to your Downloaded tab!`,
+        )
+        await handleUploaded(res, 'downloaded')
+      } catch (err) {
+        setError(err.message || 'Could not download Steam demo.')
+      } finally {
+        setDownloadingKey('')
+      }
+      return
+    }
+
+    if (sm.demo_url) {
+      const a = document.createElement('a')
+      a.href = sm.demo_url
+      a.target = '_blank'
+      a.rel = 'noreferrer'
+      a.download = ''
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setDownloadNotice(
+        `Started browser download for Match #${sm.match_id_decoded || sm.share_code}. Once saved, import the .dem from the Downloaded tab to see scores & label it.`,
+      )
+      return
+    }
+
+    if (sm.steam_launch_url) {
+      window.location.href = sm.steam_launch_url
+      setDownloadNotice(
+        `Sent download command to Steam/CS2 for ${sm.share_code}. CS2 saves it in your csgo\\replays folder — open the Downloaded tab when ready to view & label it.`,
+      )
+    } else {
+      setError('No Steam launch URL or direct demo URL is available for this share code.')
+    }
+  }
+
+  const handleDownloadLeetifyMatch = async (rm, dlKey) => {
+    if (!activeProfile || !rm) return
+    setError('')
+    setDownloadNotice('')
+
+    const canBackendDownload = !isBrowserMode() || Boolean(getCustomBackendUrl())
+    if (rm.replay_url && canBackendDownload) {
+      setDownloadingKey(dlKey)
+      try {
+        const res = await api.downloadAndAnalyzeDemo({
+          profile_id: activeProfile.id,
+          demo_url: rm.replay_url,
+          rank_tier: activeProfile.rank_tier,
+        })
+        setDownloadNotice(
+          `Downloaded & analyzed ${formatMapName(res.match.map_name)} (${res.match.score_team}-${res.match.score_enemy}) — now in your Downloaded tab!`,
+        )
+        await handleUploaded(res, 'downloaded')
+      } catch (err) {
+        setError(err.message || 'Could not download Leetify replay.')
+      } finally {
+        setDownloadingKey('')
+      }
+      return
+    }
+
+    if (rm.replay_url) {
+      const a = document.createElement('a')
+      a.href = rm.replay_url
+      a.target = '_blank'
+      a.rel = 'noreferrer'
+      a.download = ''
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setDownloadNotice(
+        `Started demo download for ${formatMapName(rm.map_name)} ${rm.score_display ? `(${rm.score_display})` : ''}. Extract the .dem if .bz2 and drop it into Downloaded to inspect & label it.`,
+      )
+      return
+    }
+
+    if (rm.match_url) {
+      window.open(rm.match_url, '_blank', 'noopener,noreferrer')
+      setDownloadNotice(
+        `Opened ${formatMapName(rm.map_name)} ${rm.score_display ? `(${rm.score_display})` : ''} on Leetify so you can grab its demo file.`,
+      )
+    } else {
+      setError('Leetify did not include a replay URL or match link for this game.')
     }
   }
 
@@ -703,7 +623,6 @@ export default function App() {
     <div className="drawful-paper min-h-screen text-[#18181b] flex flex-col">
       {/* Sketchbook Top Navbar */}
       <header className="sticky top-0 z-30 h-[68px] border-b-2 border-[#18181b] bg-[#f6f4ee]/95 backdrop-blur-sm px-4 lg:px-5 flex items-center justify-between gap-3">
-        {/* Left: Brand */}
         <div className="flex items-center gap-2.5 min-w-0 shrink-0">
           <img
             src={CROSSHAIR_URL}
@@ -721,7 +640,7 @@ export default function App() {
           </div>
         </div>
 
-        {/* Center: Primary Navigation Tabs */}
+        {/* Primary Navigation Tabs */}
         <nav className="hidden xl:flex items-center gap-1" aria-label="Primary">
           {NAV_TABS.map(({ key, label, icon: Icon }) => {
             const active = activeNav === key
@@ -738,14 +657,23 @@ export default function App() {
               >
                 <Icon className="w-3.5 h-3.5" />
                 {label}
+                {key === 'downloaded' && matches.length > 0 && (
+                  <span
+                    className={`ml-0.5 px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                      active ? 'bg-[#e6007e] text-[#fffdf8]' : 'bg-[#e8e3d6] text-[#18181b]'
+                    }`}
+                  >
+                    {matches.length}
+                  </span>
+                )}
               </button>
             )
           })}
         </nav>
 
-        {/* Right: Controls */}
+        {/* Right Controls */}
         <div className="flex items-center gap-2 shrink-0">
-          {matches.length > 0 && activeNav !== 'benchmarks' && activeNav !== 'settings' && activeNav !== 'external' && (
+          {matches.length > 0 && activeNav !== 'benchmarks' && activeNav !== 'settings' && activeNav !== 'external' && activeNav !== 'downloaded' && (
             <div className="hidden md:flex items-center gap-1.5">
               <label htmlFor="rank-tier-select" className="text-[10px] font-mono font-bold uppercase text-[#52525b] whitespace-nowrap">
                 vs
@@ -872,6 +800,9 @@ export default function App() {
             >
               <Icon className="w-3 h-3" />
               {label}
+              {key === 'downloaded' && matches.length > 0 && (
+                <span className="text-[10px]">({matches.length})</span>
+              )}
             </button>
           )
         })}
@@ -884,12 +815,33 @@ export default function App() {
           steamMatches={steamMatches}
           leetifyMatches={leetifyMatches}
           selectedId={selectedMatchId}
+          downloadingKey={downloadingKey}
           onSelect={handleSelectMatch}
           onDelete={handleDeleteMatch}
           onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
+          onOpenDownloaded={() => setActiveNav('downloaded')}
+          onDownloadSteamMatch={handleDownloadSteamMatch}
+          onDownloadLeetifyMatch={handleDownloadLeetifyMatch}
         />
 
         <main className="flex-1 min-w-0 p-4 lg:p-5 space-y-4">
+          {downloadNotice && (
+            <div className="drawful-card-green px-4 py-3 text-xs font-mono text-[#1f7a44] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{downloadNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDownloadNotice('')}
+                className="p-1 rounded hover:bg-[#22864b]/15 cursor-pointer"
+                aria-label="Dismiss notice"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] px-4 py-3 text-xs font-mono text-[#8f2418] flex items-center justify-between gap-4">
               <span>{error}</span>
@@ -919,7 +871,7 @@ export default function App() {
                 loadSyncedGames(updated)
               }}
               onDeleteProfile={handleDeleteProfile}
-              onMatchImported={handleUploaded}
+              onMatchImported={(res) => handleUploaded(res, 'downloaded')}
               onSteamMatchesChanged={setSteamMatches}
               onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
               onOpenWatcher={() => setUploadState({ open: true, tab: 'watcher' })}
@@ -934,16 +886,22 @@ export default function App() {
               }}
               onOpenSettings={() => setActiveNav('settings')}
             />
-          ) : activeNav === 'matches' ? (
-            <MatchesTableView
+          ) : activeNav === 'downloaded' ? (
+            <DownloadedDemosView
               matches={matches}
               steamMatches={steamMatches}
               leetifyMatches={leetifyMatches}
+              rankTiers={rankTiers}
               selectedId={selectedMatchId}
-              onSelect={handleSelectMatch}
-              onDelete={handleDeleteMatch}
+              downloadingKey={downloadingKey}
+              onSelectMatch={handleSelectMatch}
+              onOpenReplay={handleOpenReplayForMatch}
+              onMatchUpdated={handleMatchUpdated}
+              onDeleteMatch={handleDeleteMatch}
               onOpenUpload={() => setUploadState({ open: true, tab: 'upload' })}
               onOpenSettings={() => setActiveNav('settings')}
+              onDownloadSteamMatch={handleDownloadSteamMatch}
+              onDownloadLeetifyMatch={handleDownloadLeetifyMatch}
             />
           ) : matches.length === 0 ? (
             <EmptyMatchUpload
@@ -951,10 +909,13 @@ export default function App() {
               rankTiers={rankTiers}
               steamMatches={steamMatches}
               leetifyMatches={leetifyMatches}
+              downloadingKey={downloadingKey}
               onUploaded={handleUploaded}
               onOpenWatcher={() => setUploadState({ open: true, tab: 'watcher' })}
               onOpenSettings={() => setActiveNav('settings')}
               onCompanionConnected={handleCompanionConnected}
+              onDownloadSteamMatch={handleDownloadSteamMatch}
+              onDownloadLeetifyMatch={handleDownloadLeetifyMatch}
             />
           ) : activeNav === 'replay' ? (
             <Replay2DViewer
@@ -982,6 +943,15 @@ export default function App() {
               <section className="drawful-card p-5">
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                   <div className="space-y-2 min-w-0">
+                    {matchDetail.custom_label && (
+                      <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold text-[#e6007e]">
+                        {matchDetail.is_favorite && (
+                          <Star className="w-3.5 h-3.5 fill-[#c99a32] text-[#18181b]" />
+                        )}
+                        <Tag className="w-3.5 h-3.5" />
+                        <span>{matchDetail.custom_label}</span>
+                      </div>
+                    )}
                     <div className="flex flex-wrap items-center gap-3">
                       <h2 className="font-display text-3xl text-[#18181b] leading-none">
                         {formatMapName(matchDetail.map_name)}
@@ -992,6 +962,14 @@ export default function App() {
                       <span className="text-[10.5px] font-mono font-bold uppercase text-[#18181b] bg-[#fff3d1] border-2 border-[#18181b] px-2.5 py-0.5 rounded">
                         {matchDetail.total_rounds} Rounds
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => setActiveNav('downloaded')}
+                        className="drawful-btn-paper px-2 py-0.5 text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Pencil className="w-3 h-3 text-[#e6007e]" />
+                        Label / Customize
+                      </button>
                     </div>
                     <p className="text-xs font-mono text-[#3f3f46] leading-relaxed max-w-2xl">
                       {insights.summary}
@@ -1009,6 +987,14 @@ export default function App() {
                       <span className="px-2 py-0.5 rounded bg-[#f4fbf6] border border-[#22864b] text-[#1f7a44]">
                         Pool: <strong>{insights.total_benchmark_samples}</strong> ({insights.crowd_sample_count} crowd)
                       </span>
+                      {(matchDetail.tags || []).map((t) => (
+                        <span
+                          key={t}
+                          className="px-2 py-0.5 rounded bg-[#fff0f7] border border-[#e6007e]/45 text-[#e6007e] font-bold"
+                        >
+                          #{t}
+                        </span>
+                      ))}
                     </div>
                   </div>
 

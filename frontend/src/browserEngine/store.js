@@ -81,6 +81,12 @@ function serializeMatchSummary(state, match) {
     kd_ratio: focus?.kd_ratio || 0,
     adr: focus?.adr || 0,
     kast_pct: focus?.kast_pct || 0,
+    hs_pct: focus?.hs_pct || 0,
+    custom_label: match.custom_label || '',
+    color_tag: match.color_tag || '',
+    tags: Array.isArray(match.tags) ? match.tags : [],
+    notes: match.notes || '',
+    is_favorite: Boolean(match.is_favorite),
     overall_percentile: insights.overall_percentile ?? 50,
     grade: insights.grade ?? 'B',
   }
@@ -377,6 +383,11 @@ export const browserStore = {
       source: 'browser_wasm',
       has_replay: hasReplay,
       focus_player_steamid: parsed.focus_player_steamid,
+      custom_label: '',
+      color_tag: '',
+      tags: [],
+      notes: '',
+      is_favorite: false,
       players: parsed.players,
       created_at: now,
     }
@@ -391,6 +402,45 @@ export const browserStore = {
       insights,
       crowd_peers_added: peersAdded,
     }
+  },
+
+  async updateMatch(matchId, updates = {}) {
+    const state = loadState()
+    const match = state.matches.find((m) => m.id === Number(matchId))
+    if (!match) throw new Error('Match not found.')
+    if (updates.custom_label !== undefined) {
+      match.custom_label = String(updates.custom_label || '').trim().slice(0, 80)
+    }
+    if (updates.color_tag !== undefined) {
+      const c = String(updates.color_tag || '').trim().toLowerCase()
+      if (['', 'magenta', 'green', 'coral', 'gold', 'blue'].includes(c)) {
+        match.color_tag = c
+      }
+    }
+    if (updates.tags !== undefined && Array.isArray(updates.tags)) {
+      const seen = new Set()
+      const cleaned = []
+      for (const raw of updates.tags) {
+        const val = String(raw || '').trim().slice(0, 28)
+        if (val && !seen.has(val.toLowerCase())) {
+          cleaned.push(val)
+          seen.add(val.toLowerCase())
+        }
+      }
+      match.tags = cleaned.slice(0, 12)
+    }
+    if (updates.notes !== undefined) {
+      match.notes = String(updates.notes || '').trim().slice(0, 1000)
+    }
+    if (updates.is_favorite !== undefined) {
+      match.is_favorite = Boolean(updates.is_favorite)
+    }
+    if (updates.rank_tier !== undefined) {
+      if (!RANK_TIERS.includes(updates.rank_tier)) throw new Error('Invalid rank tier.')
+      match.rank_tier = updates.rank_tier
+    }
+    saveState(state)
+    return serializeMatchSummary(state, match)
   },
 
   async deleteMatch(matchId) {

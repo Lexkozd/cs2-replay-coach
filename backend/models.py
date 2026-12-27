@@ -71,6 +71,11 @@ class Match(Base):
     total_rounds = Column(Integer, nullable=False)
     source = Column(String, nullable=False, default="demo_upload")
     focus_player_steamid = Column(String, nullable=False)
+    custom_label = Column(String, nullable=True)
+    color_tag = Column(String, nullable=True)
+    tags_json = Column(Text, nullable=True)
+    notes = Column(Text, nullable=True)
+    is_favorite = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, nullable=False, default=_utcnow)
 
     profile = relationship("PlayerProfile", back_populates="matches")

@@ -1,4 +1,4 @@
-import { Download, Globe, Plus, Trash2, Upload, UploadCloud } from 'lucide-react'
+import { Download, ExternalLink, FolderDown, Globe, Loader2, Plus, Star, Trash2, UploadCloud } from 'lucide-react'
 import { formatMapName, formatOrdinal, formatShortDate } from '../api'
 
 const GRADE_STYLES = {
@@ -7,6 +7,14 @@ const GRADE_STYLES = {
   B: 'bg-[#2563eb] text-[#fffdf8] border-[#18181b]',
   C: 'bg-[#c99a32] text-[#18181b] border-[#18181b]',
   D: 'bg-[#c86455] text-[#fffdf8] border-[#18181b]',
+}
+
+const COLOR_BAR = {
+  magenta: 'bg-[#e6007e]',
+  green: 'bg-[#22864b]',
+  coral: 'bg-[#c86455]',
+  gold: 'bg-[#c99a32]',
+  blue: 'bg-[#2563eb]',
 }
 
 const RESULT_STYLES = {
@@ -22,25 +30,37 @@ export default function MatchSidebar({
   steamMatches = [],
   leetifyMatches = [],
   selectedId,
+  downloadingKey = '',
   onSelect,
   onDelete,
   onOpenUpload,
+  onOpenDownloaded,
+  onDownloadSteamMatch,
+  onDownloadLeetifyMatch,
 }) {
   const wins = matches.filter((m) => m.result === 'WIN').length
   const winRate = matches.length ? Math.round((wins / matches.length) * 100) : 0
   const unanalyzedSteam = steamMatches.filter((sm) => sm.status !== 'ANALYZED')
   const syncedTotal = unanalyzedSteam.length + leetifyMatches.length
 
+  // Show favorites first, then newest
+  const sortedMatches = [...matches].sort((a, b) => {
+    if (Boolean(a.is_favorite) !== Boolean(b.is_favorite)) {
+      return a.is_favorite ? -1 : 1
+    }
+    return 0
+  })
+
   return (
     <aside className="flex flex-col w-full lg:w-[300px] xl:w-[315px] shrink-0 bg-[#f0ece1]/95 border-b-2 lg:border-b-0 lg:border-r-2 border-[#18181b] lg:h-[calc(100vh-68px)] lg:sticky lg:top-[68px]">
-      <div className="p-4 border-b-2 border-[#18181b]/15 space-y-3">
+      <div className="p-4 border-b-2 border-[#18181b]/15 space-y-2.5">
         <div className="flex items-start justify-between gap-2">
           <div>
             <h2 className="font-display text-base text-[#18181b] tracking-wide">
               Match Sketchbook
             </h2>
             <p className="text-[11px] font-mono text-[#52525b] mt-0.5">
-              {matches.length} {matches.length === 1 ? 'demo' : 'demos'}
+              {matches.length} downloaded
               {matches.length > 0 ? ` · ${winRate}% WR` : ''}
               {syncedTotal > 0 ? ` · ${syncedTotal} synced` : ''}
             </p>
@@ -51,27 +71,38 @@ export default function MatchSidebar({
           />
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenUpload}
-          className="w-full drawful-btn-ink px-3 py-2 font-mono text-xs font-bold uppercase tracking-wider inline-flex items-center justify-center gap-1.5 cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Add .dem Replay
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onOpenUpload}
+            className="drawful-btn-ink px-2.5 py-2 font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Upload .dem
+          </button>
+          <button
+            type="button"
+            onClick={onOpenDownloaded}
+            className="drawful-btn-paper px-2.5 py-2 font-mono text-[11px] font-bold uppercase inline-flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <FolderDown className="w-3.5 h-3.5 text-[#e6007e]" />
+            Downloaded
+          </button>
+        </div>
 
         <img
           src={PENCIL_BAR_URL}
           alt=""
           aria-hidden="true"
-          className="w-full h-7 object-contain ink-blend opacity-90 select-none pointer-events-none"
+          className="w-full h-6 object-contain ink-blend opacity-90 select-none pointer-events-none"
         />
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5 max-h-[320px] lg:max-h-none">
-        {/* Analyzed .dem Matches */}
-        {matches.map((m) => {
+      <div className="flex-1 overflow-y-auto p-3 space-y-2.5 max-h-[340px] lg:max-h-none">
+        {/* Downloaded / Analyzed .dem Matches */}
+        {sortedMatches.map((m) => {
           const isActive = m.id === selectedId
+          const barColor = COLOR_BAR[m.color_tag] || ''
           return (
             <div
               key={m.id}
@@ -84,15 +115,27 @@ export default function MatchSidebar({
                   onSelect(m.id)
                 }
               }}
-              className={`group relative p-3 transition cursor-pointer ${
+              className={`group relative p-3 overflow-hidden transition cursor-pointer ${
                 isActive
                   ? 'drawful-card-magenta'
                   : 'drawful-card hover:-translate-y-0.5'
               }`}
             >
-              <div className="flex items-start justify-between gap-2">
+              {barColor && (
+                <div className={`absolute top-0 left-0 right-0 h-1.5 ${barColor}`} />
+              )}
+              <div className={`flex items-start justify-between gap-2 ${barColor ? 'pt-1' : ''}`}>
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
+                  {m.custom_label && (
+                    <div className="flex items-center gap-1 text-[11px] font-mono font-bold text-[#e6007e] truncate mb-0.5">
+                      {m.is_favorite && <Star className="w-3 h-3 fill-[#c99a32] text-[#18181b] shrink-0" />}
+                      <span className="truncate">{m.custom_label}</span>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {!m.custom_label && m.is_favorite && (
+                      <Star className="w-3 h-3 fill-[#c99a32] text-[#18181b] shrink-0" />
+                    )}
                     <span className="font-display text-sm text-[#18181b] truncate">
                       {formatMapName(m.map_name)}
                     </span>
@@ -105,6 +148,18 @@ export default function MatchSidebar({
                     <span>·</span>
                     <span className="truncate">{m.rank_tier}</span>
                   </div>
+                  {m.tags?.length > 0 && (
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {m.tags.slice(0, 3).map((tag) => (
+                        <span
+                          key={tag}
+                          className="px-1.5 py-0.5 rounded bg-[#f0ece1] border border-[#18181b]/30 text-[9px] font-mono font-bold text-[#3f3f46]"
+                        >
+                          #{tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 <span
@@ -151,90 +206,116 @@ export default function MatchSidebar({
           <div className="rounded-xl border-2 border-dashed border-[#18181b]/30 bg-[#fffdf8]/75 text-center py-7 px-4 text-[#52525b] text-xs space-y-2">
             <UploadCloud className="w-6 h-6 mx-auto text-[#e6007e]" />
             <p className="font-display text-sm text-[#18181b]">
-              No Games Yet
+              No Demos Yet
             </p>
             <p className="text-[11px] font-mono leading-relaxed">
-              Drop a CS2 <code className="text-[#e6007e] font-bold">.dem</code> file or sync a share code in Settings.
+              Upload a CS2 <code className="text-[#e6007e] font-bold">.dem</code> or sync Steam / Leetify in Settings.
             </p>
           </div>
         )}
 
-        {/* Synced Steam & Leetify Games (Ready to Download / Analyze) */}
+        {/* Synced Steam & Leetify Games (Real Download Actions — NEVER jumps to Upload tab) */}
         {syncedTotal > 0 && (
           <div className="pt-2 space-y-2">
             <div className="drawful-rule mb-2" />
             <div className="flex items-center justify-between px-0.5">
               <h3 className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#18181b]">
-                Synced Games ({syncedTotal})
+                Ready to Download ({syncedTotal})
               </h3>
-              <span className="text-[9px] font-mono uppercase text-[#22864b] font-bold">
-                Ready
-              </span>
+              <button
+                type="button"
+                onClick={onOpenDownloaded}
+                className="text-[9.5px] font-mono font-bold text-[#e6007e] underline cursor-pointer"
+              >
+                View All
+              </button>
             </div>
 
-            {unanalyzedSteam.map((sm) => (
-              <div
-                key={`sm-${sm.id}`}
-                className="drawful-card-gold p-2.5 space-y-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="font-mono text-[10px] font-bold text-[#18181b] truncate" title={sm.share_code}>
-                      {sm.share_code.slice(0, 16)}…
+            {unanalyzedSteam.map((sm) => {
+              const dlKey = `steam-${sm.id}`
+              const isBusy = downloadingKey === dlKey
+              return (
+                <div key={dlKey} className="drawful-card-gold p-2.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-mono text-[10px] font-bold text-[#18181b] truncate" title={sm.share_code}>
+                        {sm.share_code.slice(0, 17)}…
+                      </div>
+                      <div className="text-[9.5px] font-mono text-[#52525b]">
+                        Match #{sm.match_id_decoded || '—'} · Steam
+                      </div>
                     </div>
-                    <div className="text-[9.5px] font-mono text-[#52525b]">
-                      ID: {sm.match_id_decoded || '—'} · Steam
-                    </div>
+                    <span className="drawful-stamp drawful-stamp-magenta text-[8.5px] shrink-0">
+                      Steam
+                    </span>
                   </div>
-                  <span className="drawful-stamp drawful-stamp-magenta text-[8.5px] shrink-0">
-                    Steam
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {sm.steam_launch_url && (
-                    <a
-                      href={sm.steam_launch_url}
-                      className="flex-1 drawful-btn-paper px-2 py-1 text-[9.5px] font-mono font-bold inline-flex items-center justify-center gap-1"
-                    >
-                      <Download className="w-2.5 h-2.5" />
-                      CS2
-                    </a>
-                  )}
                   <button
                     type="button"
-                    onClick={onOpenUpload}
-                    className="flex-1 drawful-btn-ink px-2 py-1 text-[9.5px] font-mono font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                    disabled={isBusy}
+                    onClick={() => onDownloadSteamMatch && onDownloadSteamMatch(sm)}
+                    className="w-full drawful-btn-paper px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <Upload className="w-2.5 h-2.5" />
-                    .dem
+                    {isBusy ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Download className="w-3 h-3 text-[#e6007e]" />
+                    )}
+                    {isBusy ? 'Downloading...' : sm.demo_url ? 'Download Demo' : 'Download in CS2'}
                   </button>
                 </div>
-              </div>
-            ))}
+              )
+            })}
 
-            {leetifyMatches.slice(0, 8).map((rm, idx) => (
-              <div
-                key={`lf-${rm.id || idx}`}
-                className="drawful-card-green p-2.5 flex items-center justify-between gap-2"
-              >
-                <div className="min-w-0">
-                  <div className="font-display text-xs text-[#18181b] truncate flex items-center gap-1">
-                    <Globe className="w-3 h-3 text-[#22864b] shrink-0" />
-                    {formatMapName(rm.map_name || rm.map || 'Match')}
+            {leetifyMatches.slice(0, 8).map((rm, idx) => {
+              const dlKey = `leetify-${rm.id || idx}`
+              const isBusy = downloadingKey === dlKey
+              const hasDirectReplay = Boolean(rm.replay_url)
+              return (
+                <div key={dlKey} className="drawful-card-green p-2.5 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-display text-xs text-[#18181b] truncate flex items-center gap-1">
+                        <Globe className="w-3 h-3 text-[#22864b] shrink-0" />
+                        {formatMapName(rm.map_name || rm.map || 'Match')}
+                      </div>
+                      <div className="text-[9.5px] font-mono text-[#52525b] flex flex-wrap items-center gap-1.5 mt-0.5">
+                        {rm.score_display && (
+                          <strong className="text-[#18181b]">{rm.score_display}</strong>
+                        )}
+                        {rm.kda_display && <span>{rm.kda_display}</span>}
+                        {!rm.score_display && (
+                          <span>{rm.data_source || 'Leetify'}</span>
+                        )}
+                      </div>
+                    </div>
+                    {rm.outcome && (
+                      <span className={`text-[8.5px] shrink-0 ${RESULT_STYLES[rm.outcome] || RESULT_STYLES.TIE}`}>
+                        {rm.outcome}
+                      </span>
+                    )}
                   </div>
-                  <div className="text-[9.5px] font-mono text-[#52525b] truncate">
-                    {rm.outcome || rm.result || 'Leetify'} · {rm.data_source || rm.dataSource || 'CS2'}
-                  </div>
+                  <button
+                    type="button"
+                    disabled={isBusy}
+                    onClick={() => onDownloadLeetifyMatch && onDownloadLeetifyMatch(rm, dlKey)}
+                    className="w-full drawful-btn-paper px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : hasDirectReplay ? (
+                      <Download className="w-3 h-3 text-[#22864b]" />
+                    ) : (
+                      <ExternalLink className="w-3 h-3 text-[#22864b]" />
+                    )}
+                    {isBusy
+                      ? 'Downloading...'
+                      : hasDirectReplay
+                      ? 'Download Demo'
+                      : 'Open on Leetify'}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={onOpenUpload}
-                  className="drawful-btn-paper px-2 py-1 text-[9px] font-mono font-bold shrink-0 cursor-pointer"
-                >
-                  +.dem
-                </button>
-              </div>
-            ))}
+              )
+            })}
           </div>
         )}
       </div>
