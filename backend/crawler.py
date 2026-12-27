@@ -14,6 +14,7 @@ from backend.external_stats import (
     fetch_steam_cs2_stats,
 )
 from backend.http_utils import get_system_ssl_context
+from backend.steam_gcpd import scan_steam_personal_game_data
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CS2ReplayCoach/2.0"
 STEAMID64_RE = re.compile(r"\b(7656\d{13})\b")
@@ -379,8 +380,10 @@ def crawl_player_online(
     query: str,
     steam_api_key: str = "",
     leetify_api_key: str = "",
+    steam_session_cookie: str = "",
+    focus_player_name: str = "",
 ) -> dict[str, Any]:
-    """Run all public CS2 player crawlers concurrently and fuse into a unified online profile."""
+    """Run all CS2 player crawlers concurrently (Steam Community, Steam Personal CS2 Game Data, FACEIT, Valve API)."""
     cleaned = (query or "").strip()
     if not cleaned:
         raise ValueError("Enter a SteamID64, Steam profile URL, or FACEIT nickname to crawl.")
@@ -395,22 +398,31 @@ def crawl_player_online(
         with httpx.Client(timeout=12.0, follow_redirects=True, headers=headers, verify=ctx) as c:
             return crawl_steam_community(resolved_steam_id, c)
 
+    def _run_gcpd():
+        return scan_steam_personal_game_data(
+            steam_id=resolved_steam_id,
+            steam_session_cookie=steam_session_cookie,
+            focus_player_name=focus_player_name or cleaned,
+        )
+
     def _run_faceit():
         with httpx.Client(timeout=12.0, follow_redirects=True, headers=headers, verify=ctx) as c:
             return crawl_faceit_public(resolved_steam_id, faceit_hint, c)
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         f_steam = pool.submit(_run_steam)
+        f_gcpd = pool.submit(_run_gcpd)
         f_faceit = pool.submit(_run_faceit)
         f_valve = pool.submit(crawl_valve_stats_source, resolved_steam_id, steam_api_key)
 
         steam_data, steam_src = f_steam.result()
+        gcpd_data, gcpd_src = f_gcpd.result()
         faceit_data, faceit_src = f_faceit.result()
         valve_data, valve_src = f_valve.result()
 
     display_name = (
-        (faceit_data or {}).get("nickname")
-        or (steam_data or {}).get("persona_name")
+        (steam_data or {}).get("persona_name")
+        or (faceit_data or {}).get("nickname")
         or cleaned
     )
     avatar_url = (
@@ -419,7 +431,7 @@ def crawl_player_online(
         or ""
     )
 
-    # Fuse normalized online KPIs across FACEIT -> Valve Steam API
+    # Fuse normalized online KPIs across FACEIT -> Steam Personal CS2 Game Data -> Valve Steam API
     aggregated_kpis: dict[str, float] = {}
     if faceit_data and faceit_data.get("matches", 0) > 0:
         if faceit_data.get("avg_adr", 0) > 0:
@@ -436,14 +448,36 @@ def crawl_player_online(
             aggregated_kpis["flash_assists_per_match"] = faceit_data["flashes_per_match"]
         aggregated_kpis["win_rate"] = faceit_data.get("win_rate", 0.0)
 
+    if gcpd_data and gcpd_data.get("matches_count", 0) > 0:
+        if gcpd_data.get("avg_kd", 0) > 0:
+            aggregated_kpis.setdefault("kd_ratio", float(gcpd_data["avg_kd"]))
+        if gcpd_data.get("avg_hs", 0) > 0:
+            aggregated_kpis.setdefault("hs_pct", float(gcpd_data["avg_hs"]))
+        if gcpd_data.get("win_rate", 0) > 0:
+            aggregated_kpis.setdefault("win_rate", float(gcpd_data["win_rate"]))
+
     if valve_data:
         aggregated_kpis.setdefault("kd_ratio", float(valve_data.get("kd_ratio") or 0))
         aggregated_kpis.setdefault("hs_pct", float(valve_data.get("hs_pct") or 0))
         aggregated_kpis.setdefault("win_rate", float(valve_data.get("win_pct") or 0))
 
+    # Merge FACEIT map pool + Steam GCPD map pool
+    online_maps = list((faceit_data or {}).get("maps") or [])
+    existing_map_names = {m.get("map_name") for m in online_maps}
+    for gm in (gcpd_data or {}).get("maps") or []:
+        if gm.get("map_name") not in existing_map_names:
+            online_maps.append(gm)
+            existing_map_names.add(gm.get("map_name"))
+
     cs2_hours = (
         (steam_data or {}).get("cs2_hours")
         or (valve_data or {}).get("time_played_hours")
+    )
+
+    recent_form = (
+        (gcpd_data or {}).get("recent_form")
+        or (faceit_data or {}).get("recent_results")
+        or []
     )
 
     return {
@@ -453,7 +487,7 @@ def crawl_player_online(
         "avatar_url": avatar_url,
         "country": (faceit_data or {}).get("country") or "",
         "crawled_at": datetime.now(timezone.utc).isoformat(),
-        "sources": [steam_src, faceit_src, valve_src],
+        "sources": [steam_src, gcpd_src, faceit_src, valve_src],
         "identity": {
             "steam_level": (steam_data or {}).get("steam_level"),
             "cs2_hours": cs2_hours,
@@ -464,13 +498,14 @@ def crawl_player_online(
             "faceit_nickname": (faceit_data or {}).get("nickname") or "",
             "faceit_region": (faceit_data or {}).get("region") or "",
             "premier_rating": None,
-            "recent_form": (faceit_data or {}).get("recent_results") or [],
+            "recent_form": recent_form,
             "current_streak": (faceit_data or {}).get("current_streak") or 0,
             "longest_streak": (faceit_data or {}).get("longest_streak") or 0,
         },
         "aggregated_kpis": aggregated_kpis,
-        "online_maps": (faceit_data or {}).get("maps") or [],
+        "online_maps": online_maps,
         "steam": steam_data,
+        "steam_gcpd": gcpd_data,
         "faceit": faceit_data,
         "valve_stats": valve_data,
     }

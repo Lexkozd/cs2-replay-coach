@@ -593,8 +593,13 @@ export const api = {
     })
   },
 
-  // Online Multi-Source Stat Engine Crawler (Steam HTML + FACEIT + Leetify + Valve API)
-  crawlPlayerOnline: async ({ query, steam_api_key = '', leetify_api_key = '' }) => {
+  // Online Multi-Source Stat Engine Crawler (Steam HTML + Steam Personal CS2 Game Data + FACEIT + Valve API)
+  crawlPlayerOnline: async ({
+    query,
+    steam_api_key = '',
+    steam_session_cookie = '',
+    focus_player_name = '',
+  }) => {
     const cleaned = String(query || '').trim()
     if (!cleaned) {
       throw new Error('Enter a SteamID64, Steam profile URL, or FACEIT nickname to crawl.')
@@ -611,30 +616,33 @@ export const api = {
           body: JSON.stringify({
             query: cleaned,
             steam_api_key,
-            leetify_api_key,
+            steam_session_cookie,
+            focus_player_name,
           }),
         })
       } catch (err) {
         const msg = String(err?.message || '')
-        // Gracefully fall back instead of throwing "Request failed (405)" if local server is an older build or unreachable
         if (msg.includes('(404)') || msg.includes('(405)')) {
           backendOutdatedHint =
-            'Your local server needs a quick restart (close & re-run Start-CS2ReplayCoach.bat) to activate the new Steam & FACEIT web crawlers.'
+            'Your local server needs a quick restart (close & re-run Start-CS2ReplayCoach.bat) to activate the Steam Personal Game Data & FACEIT web crawlers.'
         } else if (msg.toLowerCase().includes('fetch') || msg.toLowerCase().includes('network')) {
           backendOutdatedHint =
-            'Could not reach local crawler — run Start-CS2ReplayCoach.bat to enable Steam & FACEIT web crawling.'
+            'Could not reach local crawler — run Start-CS2ReplayCoach.bat to enable Steam Personal Game Data & FACEIT web crawling.'
         } else {
           throw err
         }
       }
     }
 
-    // In-browser fallback crawler (Steam HTML & FACEIT v1 require local companion due to CORS)
+    // In-browser fallback crawler (Steam HTML, Steam GCPD & FACEIT v1 require local companion due to CORS)
     const sidMatch = cleaned.match(/\b(7656\d{13})\b/)
     const resolvedSteamId = sidMatch ? sidMatch[1] : ''
     const companionMsg =
       backendOutdatedHint ||
-      'Requires local crawler (Start-CS2ReplayCoach.bat) — browsers block cross-origin Steam HTML & FACEIT public requests.'
+      'Requires local crawler (Start-CS2ReplayCoach.bat) — browsers block cross-origin Steam HTML & FACEIT requests.'
+    const gcpdUrl = resolvedSteamId
+      ? `https://steamcommunity.com/profiles/${resolvedSteamId}/gcpd/730?tab=matchhistorypremier`
+      : 'https://steamcommunity.com/my/gcpd/730?tab=matchhistorypremier'
     const sources = [
       {
         id: 'steam_web',
@@ -643,6 +651,14 @@ export const api = {
         latency_ms: 0,
         detail: companionMsg,
         url: resolvedSteamId ? `https://steamcommunity.com/profiles/${resolvedSteamId}/` : '',
+      },
+      {
+        id: 'steam_gcpd',
+        name: 'Steam Personal CS2 Game Data',
+        status: 'needs_companion',
+        latency_ms: 0,
+        detail: companionMsg,
+        url: gcpdUrl,
       },
       {
         id: 'faceit_public',
@@ -689,10 +705,38 @@ export const api = {
       aggregated_kpis: {},
       online_maps: [],
       steam: null,
+      steam_gcpd: null,
       faceit: null,
       valve_stats: null,
       browser_limited: true,
     }
+  },
+
+  scanSteamGcpd: async ({
+    profile_id = null,
+    steam_id = '',
+    steam_session_cookie = '',
+    focus_player_name = '',
+    html_content = '',
+  }) => {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
+      throw new Error(
+        'Automatic Steam Personal Game Data scanning requires Start-CS2ReplayCoach.bat locally (or load a saved Steam .html file directly in the Valve / Steam tab).',
+      )
+    }
+    return requestJson(`${base}/api/steam/gcpd/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        profile_id,
+        steam_id,
+        steam_session_cookie,
+        focus_player_name,
+        html_content,
+      }),
+    })
   },
 
   // Multi-Demo Online Crawler + Live Match Monitor & Notifications

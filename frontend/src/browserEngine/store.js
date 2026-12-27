@@ -48,6 +48,7 @@ function serializeProfile(state, profile) {
     steam_auth_code: '',
     last_share_code: '',
     steam_api_key: '',
+    steam_session_cookie: '',
     leetify_api_key: '',
     faceit_api_key: '',
     csstats_snapshot: null,
@@ -193,6 +194,7 @@ export const browserStore = {
     steam_auth_code = '',
     last_share_code = '',
     steam_api_key = '',
+    steam_session_cookie = '',
     leetify_api_key = '',
     faceit_api_key = '',
   }) {
@@ -210,6 +212,7 @@ export const browserStore = {
       steam_auth_code: String(steam_auth_code || '').trim(),
       last_share_code: cleanedShareCode,
       steam_api_key: String(steam_api_key || '').trim(),
+      steam_session_cookie: String(steam_session_cookie || '').trim(),
       leetify_api_key: String(leetify_api_key || '').trim(),
       faceit_api_key: String(faceit_api_key || '').trim(),
       csstats_snapshot: null,
@@ -247,6 +250,7 @@ export const browserStore = {
       }
     }
     if (updates.steam_api_key !== undefined) profile.steam_api_key = String(updates.steam_api_key).trim()
+    if (updates.steam_session_cookie !== undefined) profile.steam_session_cookie = String(updates.steam_session_cookie).trim()
     if (updates.leetify_api_key !== undefined) profile.leetify_api_key = String(updates.leetify_api_key).trim()
     if (updates.faceit_api_key !== undefined) profile.faceit_api_key = String(updates.faceit_api_key).trim()
     if (updates.csstats_snapshot !== undefined) profile.csstats_snapshot = updates.csstats_snapshot

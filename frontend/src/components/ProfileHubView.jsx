@@ -23,6 +23,7 @@ import {
 } from '../api'
 import RadarComparisonChart from './RadarComparisonChart'
 import TrendLineChart from './TrendLineChart'
+import { saveStoredSteamServerMatches } from '../utils/steamGcpdParser'
 
 const WINNER_URL = `${import.meta.env.BASE_URL}assets/drawful/winner-stamp.png`
 
@@ -47,6 +48,7 @@ const PILLAR_BAR = {
 const SOURCE_BADGE = {
   ok: 'drawful-stamp drawful-stamp-green',
   private: 'drawful-stamp text-[#854d0e] bg-[#fef9c3]',
+  auth_required: 'drawful-stamp text-[#854d0e] bg-[#fef9c3]',
   needs_companion: 'drawful-stamp drawful-stamp-magenta',
   not_found: 'drawful-stamp text-[#52525b] bg-[#f3efe4]',
   skipped: 'drawful-stamp text-[#71717a] bg-[#f3efe4]',
@@ -88,7 +90,12 @@ export default function ProfileHubView({
       const result = await api.crawlPlayerOnline({
         query: q,
         steam_api_key: profile?.steam_api_key || '',
+        steam_session_cookie: profile?.steam_session_cookie || '',
+        focus_player_name: profile?.display_name || '',
       })
+      if (result?.steam_gcpd?.matches?.length && profile?.id) {
+        saveStoredSteamServerMatches(profile.id, result.steam_gcpd.matches)
+      }
       if (onOnlineIntelUpdated) onOnlineIntelUpdated(result)
     } catch (err) {
       setCrawlError(err.message || 'Online player crawl failed.')
@@ -181,7 +188,7 @@ export default function ProfileHubView({
                   Online CS2 Player Crawler
                 </h3>
                 <p className="text-xs font-mono text-[#52525b] mt-0.5">
-                  Crawls public Steam Community HTML, FACEIT CS2 stats &amp; map pools, and Valve CS2 stats — enter your own SteamID64 or scout any player!
+                  Crawls public Steam Community HTML, Steam Personal CS2 Game Data (Premier/Competitive/Wingman), FACEIT CS2 stats &amp; map pools, and Valve CS2 stats — enter your own SteamID64 or scout any player!
                 </p>
               </div>
               {needsLocalCrawler && (
@@ -244,7 +251,11 @@ export default function ProfileHubView({
                         {src.name}
                       </span>
                       <span className={`text-[8.5px] shrink-0 ${SOURCE_BADGE[src.status] || SOURCE_BADGE.skipped}`}>
-                        {src.status === 'needs_companion' ? 'Local Needed' : src.status}
+                        {src.status === 'needs_companion'
+                          ? 'Local Needed'
+                          : src.status === 'auth_required'
+                          ? 'Steam Login'
+                          : src.status}
                       </span>
                     </div>
                     <p className="text-[10.5px] font-mono text-[#52525b] leading-snug">

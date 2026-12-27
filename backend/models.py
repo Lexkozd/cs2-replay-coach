@@ -33,6 +33,7 @@ class PlayerProfile(Base):
     steam_auth_code = Column(String, nullable=True)
     last_share_code = Column(String, nullable=True)
     steam_api_key = Column(String, nullable=True)
+    steam_session_cookie = Column(Text, nullable=True)
     leetify_api_key = Column(String, nullable=True)
     faceit_api_key = Column(String, nullable=True)
     csstats_snapshot_json = Column(Text, nullable=True)

@@ -165,7 +165,7 @@ def test_steam_sync_and_external_stats_endpoints(client, monkeypatch):
     monkeypatch.setattr(
         main_mod,
         "crawl_player_online",
-        lambda query, steam_api_key="", leetify_api_key="": {
+        lambda query, steam_api_key="", **kwargs: {
             "query": query,
             "resolved_steam_id": "76561198386265483",
             "display_name": "donk666",
@@ -336,3 +336,50 @@ def test_dem_upload_saves_replay_2d_and_insights(client, monkeypatch):
     # Cleanup
     assert client.delete(f"/api/profiles/{profile['id']}").status_code == 200
     assert client.get("/api/matches").json() == []
+
+
+def test_steam_gcpd_html_parsing_and_scan_endpoint(client):
+    sample_gcpd_html = """
+    <html><body>
+      <table class="csgo_scoreboard_inner_left">
+        <tr><td>Premier Mirage</td></tr>
+        <tr><td>2026-12-26 21:05:12 GMT</td></tr>
+        <tr><td>Match Duration: 36:14</td></tr>
+        <tr><td><a href="http://replay142.valve.net/730/003681234567890123456_1234567890.dem.bz2">Download GOTV Replay</a></td></tr>
+      </table>
+      <table class="csgo_scoreboard_inner_right">
+        <tr><th>Player Name</th><th>Ping</th><th>K</th><th>A</th><th>D</th><th>MVPs</th><th>HSP</th><th>Score</th></tr>
+        <tr>
+          <td><a class="linkTitle" href="https://steamcommunity.com/profiles/76561198000000777">Lexkozd</a></td>
+          <td>24</td><td>24</td><td>5</td><td>12</td><td>★4</td><td>58%</td><td>60</td>
+        </tr>
+        <tr><td class="csgo_scoreboard_score" colspan="8">13 : 8</td></tr>
+        <tr>
+          <td><a class="linkTitle" href="https://steamcommunity.com/profiles/76561198000000888">EnemyOne</a></td>
+          <td>31</td><td>15</td><td>2</td><td>18</td><td>★1</td><td>40%</td><td>38</td>
+        </tr>
+      </table>
+    </body></html>
+    """
+    res = client.post(
+        "/api/steam/gcpd/scan",
+        json={
+            "steam_id": "76561198000000777",
+            "focus_player_name": "Lexkozd",
+            "html_content": sample_gcpd_html,
+        },
+    )
+    assert res.status_code == 200
+    body = res.json()
+    assert body["source"]["status"] == "ok"
+    assert len(body["matches"]) == 1
+    m = body["matches"][0]
+    assert m["map_name"] == "de_mirage"
+    assert m["score_display"] == "13 - 8"
+    assert m["outcome"] == "WIN"
+    assert m["demo_url"] == "http://replay142.valve.net/730/003681234567890123456_1234567890.dem.bz2"
+    assert len(m["teams"]) == 2
+    assert m["teams"][0]["players"][0]["is_focus"] is True
+    assert body["data"]["avg_kd"] == 2.0
+    assert body["data"]["avg_hs"] == 58.0
+

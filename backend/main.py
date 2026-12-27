@@ -36,6 +36,7 @@ from backend.parser import (
     update_crowdsourced_benchmarks,
 )
 from backend.seed import RANK_TIERS, STAT_KEYS, seed_database
+from backend.steam_gcpd import scan_steam_personal_game_data
 from backend.steam_sync import (
     SteamSyncError,
     decode_share_code,
@@ -78,6 +79,7 @@ class ProfileCreatePayload(BaseModel):
     steam_auth_code: str = ""
     last_share_code: str = ""
     steam_api_key: str = ""
+    steam_session_cookie: str = ""
     leetify_api_key: str = ""
     faceit_api_key: str = ""
 
@@ -89,6 +91,7 @@ class ProfileUpdatePayload(BaseModel):
     steam_auth_code: str | None = None
     last_share_code: str | None = None
     steam_api_key: str | None = None
+    steam_session_cookie: str | None = None
     leetify_api_key: str | None = None
     faceit_api_key: str | None = None
     csstats_snapshot: dict[str, Any] | None = None
@@ -139,7 +142,17 @@ class ExternalSteamStatsPayload(BaseModel):
 class StatEngineCrawlPayload(BaseModel):
     query: str
     steam_api_key: str = ""
+    steam_session_cookie: str = ""
+    focus_player_name: str = ""
     leetify_api_key: str = ""
+
+
+class SteamGcpdScanPayload(BaseModel):
+    profile_id: int | None = None
+    steam_id: str = ""
+    steam_session_cookie: str = ""
+    focus_player_name: str = ""
+    html_content: str = ""
 
 
 class CrawlDemosPayload(BaseModel):
@@ -207,6 +220,7 @@ def _serialize_profile(db: Session, profile: PlayerProfile) -> dict[str, Any]:
         "steam_auth_code": profile.steam_auth_code or "",
         "last_share_code": profile.last_share_code or "",
         "steam_api_key": profile.steam_api_key or "",
+        "steam_session_cookie": profile.steam_session_cookie or "",
         "leetify_api_key": profile.leetify_api_key or "",
         "faceit_api_key": profile.faceit_api_key or "",
         "csstats_snapshot": _parse_csstats_json(profile.csstats_snapshot_json),
@@ -429,6 +443,7 @@ def create_profile(payload: ProfileCreatePayload, db: Session = Depends(get_db))
         steam_auth_code=payload.steam_auth_code.strip() or None,
         last_share_code=cleaned_share_code or None,
         steam_api_key=payload.steam_api_key.strip() or None,
+        steam_session_cookie=payload.steam_session_cookie.strip() or None,
         leetify_api_key=payload.leetify_api_key.strip() or None,
         faceit_api_key=payload.faceit_api_key.strip() or None,
         created_at=now,
@@ -469,6 +484,8 @@ def update_profile(profile_id: int, payload: ProfileUpdatePayload, db: Session =
             _ensure_steam_match_row(db, profile.id, cleaned_share_code)
     if payload.steam_api_key is not None:
         profile.steam_api_key = payload.steam_api_key.strip() or None
+    if payload.steam_session_cookie is not None:
+        profile.steam_session_cookie = payload.steam_session_cookie.strip() or None
     if payload.leetify_api_key is not None:
         profile.leetify_api_key = payload.leetify_api_key.strip() or None
     if payload.faceit_api_key is not None:
@@ -924,13 +941,53 @@ def external_steam_stats(payload: ExternalSteamStatsPayload):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.post("/api/steam/gcpd/scan")
+def steam_gcpd_scan(payload: SteamGcpdScanPayload, db: Session = Depends(get_db)):
+    steam_id = (payload.steam_id or "").strip()
+    cookie = (payload.steam_session_cookie or "").strip()
+    focus_name = (payload.focus_player_name or "").strip()
+
+    if payload.profile_id is not None:
+        profile = db.query(PlayerProfile).filter(PlayerProfile.id == payload.profile_id).first()
+        if profile:
+            steam_id = steam_id or (profile.steam_id or "")
+            cookie = cookie or (profile.steam_session_cookie or "")
+            focus_name = focus_name or (profile.display_name or "")
+
+    data, source = scan_steam_personal_game_data(
+        steam_id=steam_id,
+        steam_session_cookie=cookie,
+        focus_player_name=focus_name,
+        html_override=payload.html_content or "",
+    )
+    return {
+        "steam_id": steam_id,
+        "source": source,
+        "data": data,
+        "matches": (data or {}).get("matches") or [],
+    }
+
+
 @app.post("/api/stat-engine/crawl")
-def stat_engine_crawl(payload: StatEngineCrawlPayload):
+def stat_engine_crawl(payload: StatEngineCrawlPayload, db: Session = Depends(get_db)):
+    cookie = (payload.steam_session_cookie or "").strip()
+    focus_name = (payload.focus_player_name or "").strip()
+    # Auto-use saved steam_session_cookie from matching profile if not explicitly provided
+    if not cookie and payload.query.strip():
+        matching = (
+            db.query(PlayerProfile)
+            .filter(PlayerProfile.steam_id == payload.query.strip())
+            .first()
+        )
+        if matching:
+            cookie = matching.steam_session_cookie or ""
+            focus_name = focus_name or (matching.display_name or "")
     try:
         return crawl_player_online(
             query=payload.query,
             steam_api_key=payload.steam_api_key,
-            leetify_api_key=payload.leetify_api_key,
+            steam_session_cookie=cookie,
+            focus_player_name=focus_name,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

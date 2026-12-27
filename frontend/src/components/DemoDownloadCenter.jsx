@@ -273,27 +273,52 @@ export default function DemoDownloadCenter({
     setTabError('')
     setTabNotice('')
     try {
-      const storedSrv = getStoredSteamServerMatches(profile.id)
-      setSteamServerMatches(storedSrv)
-      if (profile.steam_id && profile.steam_auth_code && profile.last_share_code && profile.steam_api_key) {
-        const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
-        if (canBackend) {
-          const res = await api.syncSteamMatches({
+      const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
+      let gcpdMsg = ''
+
+      // 1. Live-scan Steam Personal CS2 Game Data (GCPD) for this SteamID64 when backend is connected
+      if (canBackend && profile.steam_id) {
+        try {
+          const gcpdRes = await api.scanSteamGcpd({
             profile_id: profile.id,
             steam_id: profile.steam_id,
-            auth_code: profile.steam_auth_code,
-            last_share_code: profile.last_share_code,
-            api_key: profile.steam_api_key,
+            steam_session_cookie: profile.steam_session_cookie || '',
+            focus_player_name: profile.display_name || '',
           })
-          if (onSteamMatchesChanged) onSteamMatchesChanged(res.matches || [])
-          setTabNotice(`Synced Valve Match History: ${res.added} new share code(s) found.`)
-          return
+          if (gcpdRes?.matches?.length) {
+            const merged = saveStoredSteamServerMatches(profile.id, gcpdRes.matches)
+            setSteamServerMatches(merged)
+            gcpdMsg = `Steam Personal Game Data: ${gcpdRes.matches.length} match(es) scanned (${gcpdRes.data?.demo_urls_count ?? 0} direct Steam server demos).`
+          } else if (gcpdRes?.source?.detail) {
+            gcpdMsg = gcpdRes.source.detail
+          }
+        } catch {
+          // fall through to stored list
         }
+      }
+
+      const storedSrv = getStoredSteamServerMatches(profile.id)
+      setSteamServerMatches(storedSrv)
+
+      if (profile.steam_id && profile.steam_auth_code && profile.last_share_code && profile.steam_api_key && canBackend) {
+        const res = await api.syncSteamMatches({
+          profile_id: profile.id,
+          steam_id: profile.steam_id,
+          auth_code: profile.steam_auth_code,
+          last_share_code: profile.last_share_code,
+          api_key: profile.steam_api_key,
+        })
+        if (onSteamMatchesChanged) onSteamMatchesChanged(res.matches || [])
+        setTabNotice(
+          [gcpdMsg, `Valve Match Auth: ${res.added} new share code(s) found.`].filter(Boolean).join(' · '),
+        )
+        return
       }
       const list = await api.getSteamMatches(profile.id)
       if (onSteamMatchesChanged) onSteamMatchesChanged(list || [])
       setTabNotice(
-        `Showing ${storedSrv.length} Steam server match(es), ${matches.length} parsed .dem file(s), and ${(list || []).length} share code(s).`,
+        gcpdMsg ||
+          `Showing ${storedSrv.length} Steam server match(es), ${matches.length} parsed .dem file(s), and ${(list || []).length} share code(s).`,
       )
     } catch (err) {
       setTabError(err.message || 'Steam sync failed.')
@@ -699,7 +724,11 @@ export default function DemoDownloadCenter({
       {/* Step 1: Open Steam Personal Game Data */}
       <div className="flex flex-wrap items-center gap-2">
         <a
-          href="https://steamcommunity.com/my/gcpd/730?tab=matchhistorypremier"
+          href={
+            profile?.steam_id
+              ? `https://steamcommunity.com/profiles/${encodeURIComponent(profile.steam_id)}/gcpd/730?tab=matchhistorypremier`
+              : 'https://steamcommunity.com/my/gcpd/730?tab=matchhistorypremier'
+          }
           target="_blank"
           rel="noreferrer"
           className="drawful-btn-ink px-3 py-1.5 text-[11px] font-mono font-bold uppercase inline-flex items-center gap-1.5"
@@ -708,7 +737,11 @@ export default function DemoDownloadCenter({
           <ExternalLink className="w-3 h-3 text-[#e6007e]" />
         </a>
         <a
-          href="https://steamcommunity.com/my/gcpd/730?tab=matchhistorycompetitivepermap"
+          href={
+            profile?.steam_id
+              ? `https://steamcommunity.com/profiles/${encodeURIComponent(profile.steam_id)}/gcpd/730?tab=matchhistorycompetitivepermap`
+              : 'https://steamcommunity.com/my/gcpd/730?tab=matchhistorycompetitivepermap'
+          }
           target="_blank"
           rel="noreferrer"
           className="drawful-btn-paper px-3 py-1.5 text-[11px] font-mono font-bold uppercase inline-flex items-center gap-1.5"

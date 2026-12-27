@@ -41,6 +41,7 @@ def _migrate_sqlite_columns() -> None:
             ("steam_auth_code", "VARCHAR"),
             ("last_share_code", "VARCHAR"),
             ("steam_api_key", "VARCHAR"),
+            ("steam_session_cookie", "TEXT"),
             ("leetify_api_key", "VARCHAR"),
             ("faceit_api_key", "VARCHAR"),
             ("csstats_snapshot_json", "TEXT"),

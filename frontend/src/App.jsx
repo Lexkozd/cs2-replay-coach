@@ -130,6 +130,8 @@ export default function App() {
       api.crawlPlayerOnline({
         query: profile.steam_id,
         steam_api_key: profile.steam_api_key || '',
+        steam_session_cookie: profile.steam_session_cookie || '',
+        focus_player_name: profile.display_name || '',
       })
         .then((intel) => {
           setOnlineIntel(intel)

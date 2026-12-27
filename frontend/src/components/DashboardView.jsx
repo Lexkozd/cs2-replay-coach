@@ -41,7 +41,7 @@ import {
   probeLocalCompanion,
 } from '../api'
 import DemoDownloadCenter from './DemoDownloadCenter'
-import { getStoredSteamServerMatches } from '../utils/steamGcpdParser'
+import { getStoredSteamServerMatches, saveStoredSteamServerMatches } from '../utils/steamGcpdParser'
 
 const RESULT_BADGE = {
   WIN: 'drawful-stamp drawful-stamp-green',
@@ -400,8 +400,12 @@ export default function DashboardView({
         extra_urls: extraUrls,
         rank_tier: profile.rank_tier,
       })
+      if (res?.gcpd_matches?.length) {
+        saveStoredSteamServerMatches(profile.id, res.gcpd_matches)
+      }
       const parts = [
-        `Found ${res.discovered_urls} online demo URL${res.discovered_urls === 1 ? '' : 's'}`,
+        res.gcpd_matches_found ? `Steam Personal Game Data: ${res.gcpd_matches_found} match(es)` : '',
+        `Found ${res.discovered_urls} Steam demo URL${res.discovered_urls === 1 ? '' : 's'}`,
         `imported ${res.imported_count}`,
         res.skipped_count ? `skipped ${res.skipped_count} already saved` : '',
       ].filter(Boolean)
@@ -817,7 +821,7 @@ export default function DashboardView({
               Online Multi-Demo Crawler &amp; Live Post-Match Alerts
             </h2>
             <p className="text-xs font-mono text-[#52525b] mt-0.5">
-              Batch-scan Valve Steam server demo URLs &amp; pasted links, and get an instant clickable notification right after your live match finishes.
+              Scans Steam Personal CS2 Game Data (Premier, Competitive &amp; Wingman) for your SteamID64, downloads Valve Steam server demos, and alerts you right after live matches finish.
             </p>
           </div>
 

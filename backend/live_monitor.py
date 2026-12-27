@@ -14,6 +14,7 @@ from backend.database import SessionLocal
 from backend.http_utils import get_system_ssl_context
 from backend.models import Match, PlayerProfile, SteamMatch
 from backend.parser import DemoParseError, parse_replay_file
+from backend.steam_gcpd import scan_steam_personal_game_data
 from backend.steam_sync import SteamSyncError, decode_share_code, download_demo_from_url, sync_steam_matches
 from backend.watcher import watcher
 
@@ -96,14 +97,43 @@ def crawl_and_scan_online_demos(
     seen_urls: set[str] = set()
     crawl_notes: list[str] = []
 
-    # 1. Extra pasted Steam / Valve replay server URLs (http://replay*.valve.net/730/*.dem.bz2)
+    # 1. Scan Steam Personal CS2 Game Data (GCPD: Premier, Competitive, Wingman) for this SteamID64
+    gcpd_matches: list[dict[str, Any]] = []
+    if profile.steam_id:
+        gcpd_data, gcpd_src = scan_steam_personal_game_data(
+            steam_id=profile.steam_id,
+            steam_session_cookie=profile.steam_session_cookie or "",
+            focus_player_name=profile.display_name or "",
+        )
+        if gcpd_data and gcpd_data.get("matches"):
+            gcpd_matches = gcpd_data["matches"]
+            added_from_gcpd = 0
+            for gm in gcpd_matches:
+                d_url = (gm.get("demo_url") or "").strip()
+                if d_url.startswith(("http://", "https://")) and d_url not in seen_urls:
+                    seen_urls.add(d_url)
+                    candidates.append(
+                        {
+                            "url": d_url,
+                            "source": "steam_gcpd",
+                            "label": f"{gm.get('map_name', 'CS2')} ({gm.get('score_display', '')})",
+                        }
+                    )
+                    added_from_gcpd += 1
+            crawl_notes.append(
+                f"Steam Personal Game Data: {len(gcpd_matches)} match(es) scanned, {added_from_gcpd} direct Steam server demo URL(s)."
+            )
+        else:
+            crawl_notes.append(f"Steam Personal Game Data: {gcpd_src.get('detail', 'No matches found.')}")
+
+    # 2. Extra pasted Steam / Valve replay server URLs (http://replay*.valve.net/730/*.dem.bz2)
     for u in extra_urls or []:
         cleaned = (u or "").strip()
         if cleaned.startswith(("http://", "https://")) and cleaned not in seen_urls:
             seen_urls.add(cleaned)
             candidates.append({"url": cleaned, "source": "steam_server", "label": Path(cleaned.split("?")[0]).name})
 
-    # 2. Steam Match Auth forward walk + any SteamMatch records with Valve replay server demo_url
+    # 3. Steam Match Auth forward walk + any SteamMatch records with Valve replay server demo_url
     if profile.steam_id and profile.steam_auth_code and profile.last_share_code and profile.steam_api_key:
         try:
             discovered = sync_steam_matches(
@@ -213,6 +243,8 @@ def crawl_and_scan_online_demos(
 
     return {
         "discovered_urls": len(candidates),
+        "gcpd_matches_found": len(gcpd_matches),
+        "gcpd_matches": gcpd_matches,
         "imported_count": len(imported),
         "skipped_count": skipped,
         "imported_matches": imported,

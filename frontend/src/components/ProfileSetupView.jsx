@@ -50,6 +50,7 @@ export default function ProfileSetupView({
   const [steamAuthCode, setSteamAuthCode] = useState('')
   const [lastShareCode, setLastShareCode] = useState('')
   const [steamApiKey, setSteamApiKey] = useState('')
+  const [steamSessionCookie, setSteamSessionCookie] = useState('')
   const [faceitApiKey, setFaceitApiKey] = useState('')
   const [companionUrl, setCompanionUrl] = useState(getCustomBackendUrl())
 
@@ -75,6 +76,7 @@ export default function ProfileSetupView({
       setSteamAuthCode('')
       setLastShareCode('')
       setSteamApiKey('')
+      setSteamSessionCookie('')
       setFaceitApiKey('')
     } else {
       setDisplayName(activeProfile.display_name || '')
@@ -83,6 +85,7 @@ export default function ProfileSetupView({
       setSteamAuthCode(activeProfile.steam_auth_code || '')
       setLastShareCode(activeProfile.last_share_code || '')
       setSteamApiKey(activeProfile.steam_api_key || '')
+      setSteamSessionCookie(activeProfile.steam_session_cookie || '')
       setFaceitApiKey(activeProfile.faceit_api_key || '')
     }
   }, [activeProfile, creatingNew, rankTiers])
@@ -107,6 +110,7 @@ export default function ProfileSetupView({
         steam_auth_code: steamAuthCode.trim(),
         last_share_code: cleanedShare,
         steam_api_key: steamApiKey.trim(),
+        steam_session_cookie: steamSessionCookie.trim(),
         faceit_api_key: faceitApiKey.trim(),
       }
       if (creatingNew || !activeProfile) {
@@ -434,6 +438,36 @@ export default function ProfileSetupView({
                 className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
               />
             </label>
+
+            <div className="pt-2 border-t border-dashed border-[#18181b]/20 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1">
+                <span className="text-[10px] font-mono font-bold uppercase text-[#18181b]">
+                  Steam Session Cookie (<code className="text-[#e6007e]">steamLoginSecure</code>)
+                </span>
+                <a
+                  href={
+                    steamId.trim()
+                      ? `https://steamcommunity.com/profiles/${encodeURIComponent(steamId.trim())}/gcpd/730?tab=matchhistorypremier`
+                      : 'https://steamcommunity.com/my/gcpd/730?tab=matchhistorypremier'
+                  }
+                  target="_blank"
+                  rel="noreferrer"
+                  className="drawful-btn-paper inline-flex items-center gap-1 px-2 py-0.5 text-[9.5px] font-mono font-bold"
+                >
+                  Open Steam Personal Game Data <ExternalLink className="w-2.5 h-2.5" />
+                </a>
+              </div>
+              <input
+                type="password"
+                value={steamSessionCookie}
+                onChange={(e) => setSteamSessionCookie(e.target.value)}
+                placeholder="Optional: paste steamLoginSecure cookie value to auto-scan Steam Personal CS2 Game Data"
+                className="drawful-input w-full px-3 py-2 text-xs font-mono"
+              />
+              <p className="text-[10px] font-mono text-[#52525b]">
+                Stored locally in your SQLite DB only. Lets the crawler &amp; Refresh button scan your Premier, Competitive &amp; Wingman Personal Game Data directly from Steam servers.
+              </p>
+            </div>
           </div>
 
           {isBrowserMode() && (
