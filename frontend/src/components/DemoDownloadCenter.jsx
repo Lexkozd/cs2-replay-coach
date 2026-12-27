@@ -560,6 +560,120 @@ export default function DemoDownloadCenter({
     }
   }
 
+  const triggerBrowserFileDownload = (url, filename = '') => {
+    const a = document.createElement('a')
+    a.href = url
+    if (filename) a.download = filename
+    else a.download = ''
+    a.rel = 'noreferrer'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  }
+
+  const handleSaveRawDemToPc = async (item) => {
+    if (!item || !profile) return
+    setTabError('')
+    setTabNotice('')
+
+    if (item.kind === 'local' && item.match_id) {
+      triggerBrowserFileDownload(api.getMatchDemDownloadUrl(item.match_id), item.raw?.filename || 'match.dem')
+      return
+    }
+
+    const url = item.demo_url
+    const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
+
+    if (item.kind === 'steam' && !url) {
+      if (!canBackend) {
+        setShowSteamImporter(true)
+        setTabError('Import your Steam Personal Game Data page above to get the direct Steam server .dem link for this match (no need to open CS2!).')
+        return
+      }
+      setLoadingTab(true)
+      try {
+        const res = await api.resolveShareCodeToDem({
+          profile_id: profile.id,
+          steam_match_id: item.raw?.id,
+          share_code: item.raw?.share_code,
+          download_and_analyze: false,
+        })
+        if (res?.demo_url) {
+          const dlRes = await api.downloadAndAnalyzeDemo({
+            profile_id: profile.id,
+            demo_url: res.demo_url,
+            rank_tier: profile.rank_tier,
+            steam_match_id: item.raw?.id,
+            analyze: false,
+          })
+          if (dlRes?.download_file_url) {
+            triggerBrowserFileDownload(api.getDemFileDownloadUrl(dlRes.download_file_url), dlRes.filename)
+          }
+          setTabNotice(`Saved uncompressed .dem to PC: ${dlRes.saved_path}`)
+        }
+      } catch (err) {
+        setShowSteamImporter(true)
+        setTabError(err.message || 'Could not resolve share code to a Steam server demo URL.')
+      } finally {
+        setLoadingTab(false)
+      }
+      return
+    }
+
+    if (!url) {
+      setTabError('No direct Steam/FACEIT server replay URL available for this match.')
+      return
+    }
+
+    if (canBackend) {
+      const qid = `raw-dl-${Date.now()}`
+      setQueue((prev) => [
+        {
+          id: qid,
+          name: `${formatMapName(item.map_name)} (${item.score_display})`,
+          source: item.kind === 'faceit' ? 'FACEIT → PC .dem' : 'Steam Server → PC .dem',
+          status: 'parsing',
+          progress: 40,
+          detail: 'Downloading & decompressing uncompressed .dem straight to your PC...',
+        },
+        ...prev,
+      ])
+      setSourceTab('pending')
+      try {
+        const res = await api.downloadAndAnalyzeDemo({
+          profile_id: profile.id,
+          demo_url: url,
+          rank_tier: profile.rank_tier,
+          analyze: false,
+        })
+        const dlUrl = api.getDemFileDownloadUrl(res.download_file_url)
+        if (dlUrl) triggerBrowserFileDownload(dlUrl, res.filename)
+        setQueue((prev) =>
+          prev.map((q) =>
+            q.id === qid
+              ? {
+                  ...q,
+                  status: 'done',
+                  progress: 100,
+                  demDownloadUrl: dlUrl,
+                  filename: res.filename,
+                  detail: `Saved .dem to PC: ${res.saved_path}`,
+                }
+              : q,
+          ),
+        )
+        setTabNotice(`Downloaded uncompressed .dem to PC: ${res.saved_path}`)
+      } catch (err) {
+        setQueue((prev) =>
+          prev.map((q) => (q.id === qid ? { ...q, status: 'error', detail: err.message } : q)),
+        )
+      }
+    } else {
+      triggerBrowserFileDownload(url)
+      setTabNotice('Started direct download from server! Extract the .dem file onto your PC (or run Start-CS2ReplayCoach.bat to auto-decompress straight to a ready-to-use .dem!).')
+    }
+  }
+
   const handleDownloadItem = async (item) => {
     if (!item || !profile) return
     setTabError('')
@@ -583,10 +697,10 @@ export default function DemoDownloadCenter({
           {
             id: qid,
             name: `${formatMapName(item.map_name)} (${item.score_display})`,
-            source: 'Valve Steam Server',
+            source: 'Valve Steam Server → PC .dem',
             status: 'parsing',
             progress: 35,
-            detail: 'Downloading & decompressing .dem.bz2 from replay.valve.net...',
+            detail: 'Downloading & decompressing .dem straight to Downloads\\CS2ReplayCoach_Demos...',
           },
           ...prev,
         ])
@@ -596,7 +710,10 @@ export default function DemoDownloadCenter({
             profile_id: profile.id,
             demo_url: url,
             rank_tier: profile.rank_tier,
+            analyze: true,
           })
+          const dlUrl = api.getDemFileDownloadUrl(res.download_file_url)
+          if (dlUrl) triggerBrowserFileDownload(dlUrl, res.filename)
           setQueue((prev) =>
             prev.map((q) =>
               q.id === qid
@@ -605,7 +722,9 @@ export default function DemoDownloadCenter({
                     status: 'done',
                     progress: 100,
                     matchId: res.match?.id,
-                    detail: `${formatMapName(res.match?.map_name)} (${res.match?.score_team}-${res.match?.score_enemy})`,
+                    demDownloadUrl: dlUrl,
+                    filename: res.filename,
+                    detail: `Saved to ${res.saved_path} · ${formatMapName(res.match?.map_name)} (${res.match?.score_team}-${res.match?.score_enemy})`,
                   }
                 : q,
             ),
@@ -617,16 +736,9 @@ export default function DemoDownloadCenter({
           )
         }
       } else {
-        const a = document.createElement('a')
-        a.href = url
-        a.target = '_blank'
-        a.rel = 'noreferrer'
-        a.download = ''
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
+        triggerBrowserFileDownload(url)
         setTabNotice(
-          'Started direct download from Valve Steam server (replay.valve.net)! Extract the .dem from the .bz2 archive and drop it below (or run Start-CS2ReplayCoach.bat to auto-decompress & parse!).',
+          'Started direct download from Valve Steam server (replay.valve.net)! Run Start-CS2ReplayCoach.bat to auto-decompress straight to an uncompressed .dem on your PC and parse automatically.',
         )
       }
       return
@@ -642,7 +754,7 @@ export default function DemoDownloadCenter({
       if (canBackend) {
         const qid = `fc-dl-${Date.now()}`
         setQueue((prev) => [
-          { id: qid, name: `${formatMapName(item.map_name)} (${item.score_display})`, source: 'FACEIT', status: 'parsing', progress: 35, detail: 'Downloading from FACEIT...' },
+          { id: qid, name: `${formatMapName(item.map_name)} (${item.score_display})`, source: 'FACEIT → PC .dem', status: 'parsing', progress: 35, detail: 'Downloading & decompressing .dem straight to your PC...' },
           ...prev,
         ])
         setSourceTab('pending')
@@ -651,11 +763,22 @@ export default function DemoDownloadCenter({
             profile_id: profile.id,
             demo_url: url,
             rank_tier: profile.rank_tier,
+            analyze: true,
           })
+          const dlUrl = api.getDemFileDownloadUrl(res.download_file_url)
+          if (dlUrl) triggerBrowserFileDownload(dlUrl, res.filename)
           setQueue((prev) =>
             prev.map((q) =>
               q.id === qid
-                ? { ...q, status: 'done', progress: 100, matchId: res.match?.id, detail: `${formatMapName(res.match?.map_name)} (${res.match?.score_team}-${res.match?.score_enemy})` }
+                ? {
+                    ...q,
+                    status: 'done',
+                    progress: 100,
+                    matchId: res.match?.id,
+                    demDownloadUrl: dlUrl,
+                    filename: res.filename,
+                    detail: `Saved to ${res.saved_path} · ${formatMapName(res.match?.map_name)} (${res.match?.score_team}-${res.match?.score_enemy})`,
+                  }
                 : q,
             ),
           )
@@ -666,15 +789,8 @@ export default function DemoDownloadCenter({
           )
         }
       } else {
-        const a = document.createElement('a')
-        a.href = url
-        a.target = '_blank'
-        a.rel = 'noreferrer'
-        a.download = ''
-        document.body.appendChild(a)
-        a.click()
-        a.remove()
-        setTabNotice('Started FACEIT demo download! Extract if compressed and use "Pick CS2 Replays Folder" to parse it.')
+        triggerBrowserFileDownload(url)
+        setTabNotice('Started FACEIT demo download! Run Start-CS2ReplayCoach.bat to auto-decompress straight to .dem on your PC.')
       }
     }
   }
@@ -966,6 +1082,16 @@ export default function DemoDownloadCenter({
                     >
                       {q.status === 'parsing' ? `${q.progress}%` : q.status}
                     </span>
+                    {q.demDownloadUrl && (
+                      <a
+                        href={q.demDownloadUrl}
+                        download={q.filename || 'match.dem'}
+                        className="drawful-btn-paper px-2.5 py-1 text-[10px] font-mono font-bold uppercase inline-flex items-center gap-1"
+                      >
+                        <Download className="w-2.5 h-2.5" />
+                        Save .dem
+                      </a>
+                    )}
                     {q.matchId && (
                       <a
                         href={buildDemoTabUrl(q.matchId, profile?.id, 'replay')}
@@ -1108,18 +1234,25 @@ export default function DemoDownloadCenter({
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-dashed border-[#18181b]/20">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {!selectedItem.downloaded && (
-                    <button
-                      type="button"
-                      onClick={() => handleDownloadItem(selectedItem)}
-                      className="drawful-btn-ink px-3.5 py-1.5 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Download className="w-3.5 h-3.5 text-[#e6007e]" />
-                      {selectedItem.kind === 'steam_server'
-                        ? 'Download from Steam Server'
-                        : selectedItem.kind === 'steam'
-                        ? 'Download in CS2'
-                        : 'Download'}
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadItem(selectedItem)}
+                        className="drawful-btn-ink px-3.5 py-1.5 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[#e6007e]" />
+                        Download .dem &amp; Analyze
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveRawDemToPc(selectedItem)}
+                        className="drawful-btn-magenta px-3 py-1.5 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                        title="Downloads the uncompressed .dem file straight onto your PC without opening CS2"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Save .dem to PC
+                      </button>
+                    </>
                   )}
 
                   {selectedItem.kind === 'local' && selectedItem.match_id && (
@@ -1144,6 +1277,16 @@ export default function DemoDownloadCenter({
                         Round Coach
                         <ExternalLink className="w-3 h-3" />
                       </a>
+                      {selectedItem.raw?.has_dem_file && (
+                        <a
+                          href={api.getMatchDemDownloadUrl(selectedItem.match_id)}
+                          download={selectedItem.raw?.filename || 'match.dem'}
+                          className="drawful-btn-paper px-3 py-1.5 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          Save .dem to PC
+                        </a>
+                      )}
                     </>
                   )}
 
@@ -1216,8 +1359,8 @@ export default function DemoDownloadCenter({
                   </p>
                   <p>
                     {selectedItem.kind === 'steam'
-                      ? 'Click "Download in CS2" above, then use "Pick CS2 Replays Folder" to parse the full 10-player scoreboard, 2D Replay & Round Coach.'
-                      : 'Click "Download from Steam Server" above to fetch the .dem.bz2 directly from Valve and inspect full 2D Replay & Round Coach.'}
+                      ? 'Click "Download .dem & Analyze" or "Save .dem to PC" above to resolve the Valve Steam server URL and save the uncompressed .dem straight onto your PC — no need to launch CS2!'
+                      : 'Click "Download .dem & Analyze" or "Save .dem to PC" above to download & auto-decompress the .dem directly from Valve Steam servers onto your PC.'}
                   </p>
                 </div>
               )}

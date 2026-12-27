@@ -1254,6 +1254,17 @@ export default function DashboardView({
                       >
                         Insights
                       </a>
+                      {m.has_dem_file && (
+                        <a
+                          href={api.getMatchDemDownloadUrl(m.id)}
+                          download={m.filename || 'match.dem'}
+                          className="drawful-btn-paper px-2.5 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1"
+                          title={m.dem_file_path || 'Download uncompressed .dem file to PC'}
+                        >
+                          <Download className="w-3 h-3 text-[#22864b]" />
+                          .dem
+                        </a>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-1.5">
@@ -1487,7 +1498,7 @@ export default function DashboardView({
                           className="drawful-btn-ink inline-flex items-center gap-1 px-3 py-1.5 text-[10px] font-mono font-bold uppercase cursor-pointer disabled:opacity-50"
                         >
                           {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
-                          {isBusy ? 'Downloading...' : sm.demo_url ? 'Download' : 'Download in CS2'}
+                          {isBusy ? 'Downloading...' : 'Download .dem to PC'}
                         </button>
                       </td>
                     </tr>

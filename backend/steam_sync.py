@@ -1,4 +1,5 @@
 import bz2
+import gzip
 from pathlib import Path
 import re
 from typing import Any
@@ -119,22 +120,44 @@ def sync_steam_matches(
     return discovered
 
 
-def download_demo_from_url(url: str, dest_dir: Path) -> Path:
-    """Download a CS2 .dem or .dem.bz2 file from an HTTP(S) URL and auto-decompress .bz2."""
+def get_demo_downloads_dir() -> Path:
+    """Return the persistent folder on the user's PC where downloaded .dem files are saved."""
+    downloads = Path.home() / "Downloads"
+    if downloads.exists() and downloads.is_dir():
+        target = downloads / "CS2ReplayCoach_Demos"
+    else:
+        target = Path(__file__).resolve().parent / "downloaded_demos"
+    target.mkdir(parents=True, exist_ok=True)
+    return target
+
+
+def download_demo_from_url(url: str, dest_dir: Path | None = None) -> Path:
+    """Download a CS2 .dem, .dem.bz2, or .dem.gz file from an HTTP(S) URL and auto-decompress to a .dem file."""
     cleaned = (url or "").strip()
     parsed = urlparse(cleaned)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         raise SteamSyncError("Demo URL must start with http:// or https://.")
 
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    target_dir = dest_dir or get_demo_downloads_dir()
+    target_dir.mkdir(parents=True, exist_ok=True)
     raw_name = Path(parsed.path).name or "downloaded_match.dem"
-    is_bz2 = raw_name.lower().endswith(".bz2")
-    final_name = raw_name[:-4] if is_bz2 else raw_name
+    # Sanitize filename for Windows filesystem
+    raw_name = re.sub(r'[<>:"/\\|?*]', "_", raw_name)
+    low_name = raw_name.lower()
+    is_bz2 = low_name.endswith(".bz2")
+    is_gz = low_name.endswith(".gz") and not is_bz2
+
+    if is_bz2:
+        final_name = raw_name[:-4]
+    elif is_gz:
+        final_name = raw_name[:-3]
+    else:
+        final_name = raw_name
     if not final_name.lower().endswith(".dem"):
         final_name += ".dem"
 
-    download_path = dest_dir / raw_name
-    dem_path = dest_dir / final_name
+    download_path = target_dir / (raw_name if (is_bz2 or is_gz) else f"{raw_name}.part")
+    dem_path = target_dir / final_name
 
     try:
         with httpx.Client(timeout=180.0, follow_redirects=True, verify=get_system_ssl_context()) as client:
@@ -145,8 +168,10 @@ def download_demo_from_url(url: str, dest_dir: Path) -> Path:
                     for chunk in resp.iter_bytes(chunk_size=1024 * 64):
                         out.write(chunk)
     except SteamSyncError:
+        download_path.unlink(missing_ok=True)
         raise
     except httpx.HTTPError as exc:
+        download_path.unlink(missing_ok=True)
         raise SteamSyncError(f"Network error downloading demo: {exc}") from exc
 
     if is_bz2:
@@ -158,9 +183,24 @@ def download_demo_from_url(url: str, dest_dir: Path) -> Path:
                         break
                     dst.write(block)
         except Exception as exc:
-            download_path.unlink(missing_ok=True)
+            dem_path.unlink(missing_ok=True)
             raise SteamSyncError(f"Failed to decompress .bz2 demo archive: {exc}") from exc
         finally:
             download_path.unlink(missing_ok=True)
+    elif is_gz:
+        try:
+            with gzip.open(download_path, "rb") as src, dem_path.open("wb") as dst:
+                while True:
+                    block = src.read(1024 * 128)
+                    if not block:
+                        break
+                    dst.write(block)
+        except Exception as exc:
+            dem_path.unlink(missing_ok=True)
+            raise SteamSyncError(f"Failed to decompress .gz demo archive: {exc}") from exc
+        finally:
+            download_path.unlink(missing_ok=True)
+    else:
+        download_path.replace(dem_path)
 
     return dem_path

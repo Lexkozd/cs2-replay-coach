@@ -47,6 +47,7 @@ def _migrate_sqlite_columns() -> None:
             ("csstats_snapshot_json", "TEXT"),
         ],
         "matches": [
+            ("dem_file_path", "VARCHAR"),
             ("custom_label", "VARCHAR"),
             ("color_tag", "VARCHAR"),
             ("tags_json", "TEXT"),

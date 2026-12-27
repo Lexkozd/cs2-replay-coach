@@ -498,10 +498,11 @@ export const api = {
     })
   },
   downloadAndAnalyzeDemo: async (payload) => {
-    const base = externalApiBase()
-    if (isBrowserMode() && !base) {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
       throw new Error(
-        'Downloading remote .dem/.dem.bz2 URLs requires your local desktop backend (Start-CS2ReplayCoach.bat) to bypass CORS. Download the demo in CS2 Watch tab and drag & drop it here.',
+        'Auto-decompressing & saving .dem files from Steam servers requires your local desktop backend (Start-CS2ReplayCoach.bat).',
       )
     }
     return requestJson(`${base}/api/steam/download-and-analyze`, {
@@ -509,6 +510,30 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
+  },
+  resolveShareCodeToDem: async (payload) => {
+    const mode = await detectMode()
+    const base = mode === 'server' ? '' : getCustomBackendUrl()
+    if (mode === 'browser' && !base) {
+      throw new Error(
+        'Resolving a CSGO share code to a direct Steam server .dem file requires Start-CS2ReplayCoach.bat locally (or import your Steam Personal Game Data .html in the Valve / Steam tab).',
+      )
+    }
+    return requestJson(`${base}/api/steam/resolve-share-code`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  },
+  getMatchDemDownloadUrl: (matchId) => {
+    const base = externalApiBase()
+    return `${base}/api/matches/${encodeURIComponent(matchId)}/download-dem`
+  },
+  getDemFileDownloadUrl: (downloadFileUrl) => {
+    if (!downloadFileUrl) return ''
+    if (/^https?:\/\//i.test(downloadFileUrl)) return downloadFileUrl
+    const base = externalApiBase()
+    return `${base}${downloadFileUrl}`
   },
 
   // External Stats (Leetify & Steam Lifetime)

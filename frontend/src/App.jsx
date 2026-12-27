@@ -429,21 +429,41 @@ export default function App() {
     setDownloadNotice('')
 
     const canBackendDownload = !isBrowserMode() || Boolean(getCustomBackendUrl())
-    if (sm.demo_url && canBackendDownload) {
+    if (canBackendDownload) {
       setDownloadingKey(key)
       try {
-        const res = await api.downloadAndAnalyzeDemo({
-          profile_id: activeProfile.id,
-          demo_url: sm.demo_url,
-          rank_tier: activeProfile.rank_tier,
-          steam_match_id: sm.id,
-        })
+        let res
+        if (sm.demo_url) {
+          res = await api.downloadAndAnalyzeDemo({
+            profile_id: activeProfile.id,
+            demo_url: sm.demo_url,
+            rank_tier: activeProfile.rank_tier,
+            steam_match_id: sm.id,
+            analyze: true,
+          })
+        } else {
+          // Resolve share code via Steam Personal CS2 Game Data & download directly to PC (no CS2 launch!)
+          res = await api.resolveShareCodeToDem({
+            profile_id: activeProfile.id,
+            steam_match_id: sm.id,
+            share_code: sm.share_code,
+            download_and_analyze: true,
+          })
+        }
+        if (res?.download_file_url) {
+          const a = document.createElement('a')
+          a.href = api.getDemFileDownloadUrl(res.download_file_url)
+          a.download = res.filename || 'match.dem'
+          document.body.appendChild(a)
+          a.click()
+          a.remove()
+        }
         setDownloadNotice(
-          `Downloaded & parsed ${formatMapName(res.match.map_name)} (${res.match.score_team}-${res.match.score_enemy})! Click "Open 2D Replay" to inspect it in a new tab.`,
+          `Downloaded uncompressed .dem to PC (${res.saved_path || res.filename}) & parsed ${formatMapName(res.match.map_name)} (${res.match.score_team}-${res.match.score_enemy})!`,
         )
         await handleUploaded()
       } catch (err) {
-        setError(err.message || 'Could not download Steam demo.')
+        setError(err.message || 'Could not download Steam demo directly to PC.')
       } finally {
         setDownloadingKey('')
       }
@@ -459,18 +479,13 @@ export default function App() {
       document.body.appendChild(a)
       a.click()
       a.remove()
-      setDownloadNotice(`Started browser download for Match #${sm.match_id_decoded || sm.share_code}.`)
+      setDownloadNotice(`Started direct Steam server download for Match #${sm.match_id_decoded || sm.share_code}.`)
       return
     }
 
-    if (sm.steam_launch_url) {
-      window.location.href = sm.steam_launch_url
-      setDownloadNotice(
-        `Sent download request to CS2 for ${sm.share_code}. CS2 saves demos in your csgo\\replays folder — drag & drop it on the Dashboard to parse & open 2D Replay.`,
-      )
-    } else {
-      setError('No Steam launch URL or direct demo URL found for this share code.')
-    }
+    setError(
+      'A CSGO share code alone does not contain Valve\'s replay server number. Click "Import from Steam Servers" in the Valve / Steam tab (or add your Steam Session Cookie in Profile Setup with Start-CS2ReplayCoach.bat) to download the .dem straight to your PC without opening CS2.',
+    )
   }
 
   const handlePasteDownloadLink = async (rawInput, rankTier) => {

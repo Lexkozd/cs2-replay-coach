@@ -64,6 +64,7 @@ class Match(Base):
         index=True,
     )
     filename = Column(String, nullable=True)
+    dem_file_path = Column(String, nullable=True)
     map_name = Column(String, nullable=False, index=True)
     played_at = Column(DateTime, nullable=False, default=_utcnow)
     rank_tier = Column(String, nullable=False, index=True)

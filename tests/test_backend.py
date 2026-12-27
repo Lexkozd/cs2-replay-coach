@@ -383,3 +383,41 @@ def test_steam_gcpd_html_parsing_and_scan_endpoint(client):
     assert body["data"]["avg_kd"] == 2.0
     assert body["data"]["avg_hs"] == 58.0
 
+
+def test_direct_dem_download_to_pc_endpoint(client, monkeypatch, tmp_path):
+    p_res = client.post(
+        "/api/profiles",
+        json={"display_name": "DirectDemPlayer", "steam_id": "76561198000000555", "rank_tier": "10k-15k (Blue)"},
+    )
+    assert p_res.status_code == 200
+    pid = p_res.json()["id"]
+
+    monkeypatch.setattr(main_mod, "get_demo_downloads_dir", lambda: tmp_path)
+
+    def fake_download(url, dest_dir):
+        out = dest_dir / "valve_direct_test.dem"
+        out.write_bytes(b"PBDEMS2-test-payload")
+        return out
+
+    monkeypatch.setattr(main_mod, "download_demo_from_url", fake_download)
+
+    dl_res = client.post(
+        "/api/steam/download-and-analyze",
+        json={
+            "profile_id": pid,
+            "demo_url": "http://replay142.valve.net/730/valve_direct_test.dem.bz2",
+            "analyze": False,
+        },
+    )
+    assert dl_res.status_code == 200
+    data = dl_res.json()
+    assert data["filename"] == "valve_direct_test.dem"
+    assert data["download_file_url"] == "/api/demos/file/valve_direct_test.dem"
+
+    file_res = client.get(data["download_file_url"])
+    assert file_res.status_code == 200
+    assert file_res.content == b"PBDEMS2-test-payload"
+
+    client.delete(f"/api/profiles/{pid}")
+
+

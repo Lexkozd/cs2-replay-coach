@@ -15,7 +15,13 @@ from backend.http_utils import get_system_ssl_context
 from backend.models import Match, PlayerProfile, SteamMatch
 from backend.parser import DemoParseError, parse_replay_file
 from backend.steam_gcpd import scan_steam_personal_game_data
-from backend.steam_sync import SteamSyncError, decode_share_code, download_demo_from_url, sync_steam_matches
+from backend.steam_sync import (
+    SteamSyncError,
+    decode_share_code,
+    download_demo_from_url,
+    get_demo_downloads_dir,
+    sync_steam_matches,
+)
 from backend.watcher import watcher
 
 
@@ -208,9 +214,9 @@ def crawl_and_scan_online_demos(
             skipped += 1
             continue
 
-        tmp_dir = Path(tempfile.mkdtemp(prefix="cs2_crawl_dem_"))
+        dem_dir = get_demo_downloads_dir()
         try:
-            dem_path = download_demo_from_url(item["url"], tmp_dir)
+            dem_path = download_demo_from_url(item["url"], dem_dir)
             parsed, source = parse_replay_file(
                 dem_path,
                 focus_player_query=profile.steam_id or profile.display_name,
@@ -223,6 +229,7 @@ def crawl_and_scan_online_demos(
                 target_tier,
                 parsed,
                 source,
+                dem_file_path=str(dem_path),
             )
             if item.get("steam_match_id"):
                 sm_row = db.query(SteamMatch).filter(SteamMatch.id == item["steam_match_id"]).first()
@@ -238,8 +245,6 @@ def crawl_and_scan_online_demos(
             errors.append(f"{item.get('label') or dem_name}: {exc}")
         except Exception as exc:
             errors.append(f"{item.get('label') or dem_name}: {exc}")
-        finally:
-            shutil.rmtree(tmp_dir, ignore_errors=True)
 
     return {
         "discovered_urls": len(candidates),

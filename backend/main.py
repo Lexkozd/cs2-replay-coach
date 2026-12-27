@@ -41,6 +41,7 @@ from backend.steam_sync import (
     SteamSyncError,
     decode_share_code,
     download_demo_from_url,
+    get_demo_downloads_dir,
     sync_steam_matches,
 )
 from backend.watcher import watcher
@@ -127,6 +128,14 @@ class SteamDownloadAnalyzePayload(BaseModel):
     demo_url: str
     rank_tier: str = ""
     steam_match_id: int | None = None
+    analyze: bool = True
+
+
+class SteamResolveShareCodePayload(BaseModel):
+    profile_id: int
+    steam_match_id: int | None = None
+    share_code: str = ""
+    download_and_analyze: bool = False
 
 
 class ExternalLeetifyPayload(BaseModel):
@@ -262,10 +271,13 @@ def _serialize_match_summary(db: Session, match: Match) -> dict[str, Any]:
     focus = get_focus_player(match)
     insights = build_match_insights(db, match)
     has_replay = db.query(MatchReplay.match_id).filter(MatchReplay.match_id == match.id).first() is not None
+    has_dem_file = bool(match.dem_file_path and Path(match.dem_file_path).is_file())
     return {
         "id": match.id,
         "profile_id": match.profile_id,
         "filename": match.filename,
+        "dem_file_path": match.dem_file_path or "",
+        "has_dem_file": has_dem_file,
         "map_name": match.map_name,
         "played_at": match.played_at.isoformat() if match.played_at else None,
         "rank_tier": match.rank_tier,
@@ -327,11 +339,13 @@ def _save_parsed_match(
     target_tier: str,
     parsed: dict[str, Any],
     source: str,
+    dem_file_path: str | None = None,
 ) -> tuple[Match, int]:
     now = datetime.now(timezone.utc)
     match = Match(
         profile_id=profile.id,
         filename=filename,
+        dem_file_path=dem_file_path,
         map_name=parsed["map_name"],
         played_at=now,
         rank_tier=target_tier,
@@ -873,6 +887,52 @@ def sync_steam_matches_endpoint(payload: SteamSyncPayload, db: Session = Depends
     }
 
 
+@app.get("/api/demos/file/{filename}")
+def download_saved_dem_file(filename: str):
+    """Stream an uncompressed .dem file from the local downloads folder straight to the user's PC."""
+    safe_name = Path(filename).name
+    if not safe_name.lower().endswith(".dem"):
+        raise HTTPException(status_code=400, detail="Only .dem files can be downloaded.")
+    dem_dir = get_demo_downloads_dir().resolve()
+    target = (dem_dir / safe_name).resolve()
+    try:
+        target.relative_to(dem_dir)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="Invalid filename.")
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="Saved .dem file not found on disk.")
+    return FileResponse(
+        path=str(target),
+        media_type="application/octet-stream",
+        filename=safe_name,
+    )
+
+
+@app.get("/api/matches/{match_id}/download-dem")
+def download_match_dem_file(match_id: int, db: Session = Depends(get_db)):
+    """Download the saved uncompressed .dem file for an analyzed match."""
+    match = db.query(Match).filter(Match.id == match_id).first()
+    if not match:
+        raise HTTPException(status_code=404, detail="Match not found.")
+    candidate: Path | None = None
+    if match.dem_file_path and Path(match.dem_file_path).is_file():
+        candidate = Path(match.dem_file_path)
+    elif match.filename:
+        fallback = get_demo_downloads_dir() / Path(match.filename).name
+        if fallback.is_file():
+            candidate = fallback
+    if not candidate:
+        raise HTTPException(
+            status_code=404,
+            detail="The raw .dem file for this match is not stored in Downloads\\CS2ReplayCoach_Demos.",
+        )
+    return FileResponse(
+        path=str(candidate),
+        media_type="application/octet-stream",
+        filename=candidate.name,
+    )
+
+
 @app.post("/api/steam/download-and-analyze")
 def download_and_analyze_demo(payload: SteamDownloadAnalyzePayload, db: Session = Depends(get_db)):
     profile = db.query(PlayerProfile).filter(PlayerProfile.id == payload.profile_id).first()
@@ -883,19 +943,41 @@ def download_and_analyze_demo(payload: SteamDownloadAnalyzePayload, db: Session 
     if target_tier not in RANK_TIERS:
         raise HTTPException(status_code=400, detail=f"Invalid rank tier. Choose from: {RANK_TIERS}")
 
-    tmp_dir = Path(tempfile.mkdtemp(prefix="cs2_dem_dl_"))
+    dem_dir = get_demo_downloads_dir()
     try:
-        dem_path = download_demo_from_url(payload.demo_url, tmp_dir)
+        dem_path = download_demo_from_url(payload.demo_url, dem_dir)
+    except SteamSyncError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    download_file_url = f"/api/demos/file/{dem_path.name}"
+
+    if not payload.analyze:
+        return {
+            "saved_path": str(dem_path),
+            "filename": dem_path.name,
+            "download_file_url": download_file_url,
+            "match": None,
+            "insights": None,
+            "crowd_peers_added": 0,
+        }
+
+    try:
         parsed, source = parse_replay_file(
             dem_path,
             focus_player_query=profile.steam_id or profile.display_name,
             secondary_query=profile.display_name,
         )
-        match, peers_added = _save_parsed_match(db, profile, dem_path.name, target_tier, parsed, source)
-    except (SteamSyncError, DemoParseError) as exc:
+        match, peers_added = _save_parsed_match(
+            db,
+            profile,
+            dem_path.name,
+            target_tier,
+            parsed,
+            source,
+            dem_file_path=str(dem_path),
+        )
+    except DemoParseError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    finally:
-        shutil.rmtree(tmp_dir, ignore_errors=True)
 
     if payload.steam_match_id is not None:
         sm = db.query(SteamMatch).filter(SteamMatch.id == payload.steam_match_id).first()
@@ -907,10 +989,77 @@ def download_and_analyze_demo(payload: SteamDownloadAnalyzePayload, db: Session 
 
     insights = build_match_insights(db, match)
     return {
+        "saved_path": str(dem_path),
+        "filename": dem_path.name,
+        "download_file_url": download_file_url,
         "match": _serialize_match_summary(db, match),
         "insights": insights,
         "crowd_peers_added": peers_added,
     }
+
+
+@app.post("/api/steam/resolve-share-code")
+def resolve_share_code_to_steam_demo(payload: SteamResolveShareCodePayload, db: Session = Depends(get_db)):
+    """Resolve a CSGO-... share code to its direct Valve replayXXX.valve.net URL via Steam Personal CS2 Game Data."""
+    profile = db.query(PlayerProfile).filter(PlayerProfile.id == payload.profile_id).first()
+    if not profile:
+        raise HTTPException(status_code=404, detail="Player profile not found.")
+
+    sm_row = None
+    if payload.steam_match_id is not None:
+        sm_row = db.query(SteamMatch).filter(SteamMatch.id == payload.steam_match_id).first()
+
+    target_match_id = (sm_row.match_id_decoded if sm_row else "") or ""
+    if not target_match_id and payload.share_code.strip():
+        try:
+            target_match_id = decode_share_code(payload.share_code.strip())["match_id"]
+        except SteamSyncError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    resolved_url = (sm_row.demo_url if sm_row else "") or ""
+
+    if not resolved_url and profile.steam_id:
+        gcpd_data, gcpd_src = scan_steam_personal_game_data(
+            steam_id=profile.steam_id,
+            steam_session_cookie=profile.steam_session_cookie or "",
+            focus_player_name=profile.display_name or "",
+        )
+        for gm in (gcpd_data or {}).get("matches") or []:
+            d_url = (gm.get("demo_url") or "").strip()
+            if d_url and target_match_id and target_match_id in d_url:
+                resolved_url = d_url
+                break
+        if resolved_url and sm_row:
+            sm_row.demo_url = resolved_url
+            db.commit()
+        if not resolved_url:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    gcpd_src.get("detail")
+                    or "Could not match this share code to an active Steam server replay URL. Add your Steam Session Cookie (steamLoginSecure) in Profile Setup or import your Steam Personal Game Data .html page."
+                ),
+            )
+
+    if not resolved_url:
+        raise HTTPException(
+            status_code=400,
+            detail="No direct Steam server URL found for this share code yet. Import your Steam Personal Game Data page or set your Steam Session Cookie in Profile Setup.",
+        )
+
+    if payload.download_and_analyze:
+        return download_and_analyze_demo(
+            SteamDownloadAnalyzePayload(
+                profile_id=profile.id,
+                demo_url=resolved_url,
+                rank_tier=profile.rank_tier,
+                steam_match_id=sm_row.id if sm_row else None,
+                analyze=True,
+            ),
+            db=db,
+        )
+
+    return {"demo_url": resolved_url, "match_id": target_match_id}
 
 
 @app.delete("/api/steam/matches/{steam_match_id}")
@@ -960,6 +1109,31 @@ def steam_gcpd_scan(payload: SteamGcpdScanPayload, db: Session = Depends(get_db)
         focus_player_name=focus_name,
         html_override=payload.html_content or "",
     )
+    # Cross-link discovered replayXXX.valve.net URLs onto any matching SteamMatch share-code rows
+    if payload.profile_id is not None and data and data.get("matches"):
+        url_by_mid: dict[str, str] = {}
+        for gm in data["matches"]:
+            d_url = (gm.get("demo_url") or "").strip()
+            if not d_url:
+                continue
+            import re as _re
+            m_id = _re.search(r"/0*(\d+)_\d+\.dem", d_url, _re.I)
+            if m_id:
+                url_by_mid[m_id.group(1)] = d_url
+        if url_by_mid:
+            rows = (
+                db.query(SteamMatch)
+                .filter(SteamMatch.profile_id == payload.profile_id)
+                .all()
+            )
+            changed = False
+            for r in rows:
+                mid = (r.match_id_decoded or "").lstrip("0")
+                if mid and mid in url_by_mid and not r.demo_url:
+                    r.demo_url = url_by_mid[mid]
+                    changed = True
+            if changed:
+                db.commit()
     return {
         "steam_id": steam_id,
         "source": source,
