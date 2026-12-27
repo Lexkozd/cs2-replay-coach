@@ -71,6 +71,7 @@ export default function App() {
   const [matches, setMatches] = useState([])
   const [steamMatches, setSteamMatches] = useState([])
   const [leetifyData, setLeetifyData] = useState(null)
+  const [onlineIntel, setOnlineIntel] = useState(null)
   const [savedLinks, setSavedLinks] = useState([])
 
   const [compareTier, setCompareTier] = useState('10k-15k (Blue)')
@@ -90,18 +91,37 @@ export default function App() {
   )
 
   const careerStats = useMemo(
-    () => computeCareerStatEngine(matches, benchmarks, compareTier),
-    [matches, benchmarks, compareTier],
+    () => computeCareerStatEngine(matches, benchmarks, compareTier, onlineIntel),
+    [matches, benchmarks, compareTier, onlineIntel],
   )
+
+  const handleOnlineIntelUpdated = useCallback((intel) => {
+    setOnlineIntel(intel)
+    if (activeProfileId && intel) {
+      try {
+        localStorage.setItem(`cs2_online_intel_${activeProfileId}`, JSON.stringify(intel))
+      } catch {
+        // ignore storage quota
+      }
+    }
+  }, [activeProfileId])
 
   const loadSyncedGames = useCallback(async (profile) => {
     if (!profile) {
       setSteamMatches([])
       setLeetifyData(null)
+      setOnlineIntel(null)
       setSavedLinks([])
       return
     }
     setSavedLinks(getSavedDownloadLinks(profile.id))
+    // Restore cached online crawl intel for this profile if present
+    try {
+      const cached = localStorage.getItem(`cs2_online_intel_${profile.id}`)
+      setOnlineIntel(cached ? JSON.parse(cached) : null)
+    } catch {
+      setOnlineIntel(null)
+    }
     try {
       const smList = await api.getSteamMatches(profile.id)
       setSteamMatches(Array.isArray(smList) ? smList : [])
@@ -109,7 +129,24 @@ export default function App() {
       setSteamMatches([])
     }
 
-    if (profile.leetify_api_key && profile.steam_id) {
+    // Auto-crawl online sources in background when backend/companion is connected and SteamID64 is set
+    if (profile.steam_id && (!isBrowserMode() || Boolean(getCustomBackendUrl()))) {
+      api.crawlPlayerOnline({
+        query: profile.steam_id,
+        steam_api_key: profile.steam_api_key || '',
+        leetify_api_key: profile.leetify_api_key || '',
+      })
+        .then((intel) => {
+          setOnlineIntel(intel)
+          try {
+            localStorage.setItem(`cs2_online_intel_${profile.id}`, JSON.stringify(intel))
+          } catch {
+            // ignore
+          }
+          if (intel?.leetify) setLeetifyData(intel.leetify)
+        })
+        .catch(() => {})
+    } else if (profile.leetify_api_key && profile.steam_id) {
       api.fetchLeetifyStats({
         steam_id: profile.steam_id,
         api_key: profile.leetify_api_key,
@@ -618,11 +655,13 @@ export default function App() {
             benchmarks={benchmarks}
             careerStats={careerStats}
             trends={trends}
+            onlineIntel={onlineIntel}
             leetifyData={leetifyData}
             downloadingKey={downloadingKey}
             onProfileUpdated={(updated) => {
               setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
             }}
+            onOnlineIntelUpdated={handleOnlineIntelUpdated}
             onLeetifyFetched={setLeetifyData}
             onDownloadLeetifyMatch={handleDownloadLeetifyMatch}
             onGoToDashboard={() => setActiveTab('dashboard')}

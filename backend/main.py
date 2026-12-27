@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from backend.coaching import build_match_insights, get_focus_player
+from backend.crawler import crawl_player_online
 from backend.database import SessionLocal, get_db, init_db
 from backend.external_stats import (
     ExternalStatsError,
@@ -126,6 +127,12 @@ class ExternalLeetifyPayload(BaseModel):
 class ExternalSteamStatsPayload(BaseModel):
     steam_id: str
     api_key: str
+
+
+class StatEngineCrawlPayload(BaseModel):
+    query: str
+    steam_api_key: str = ""
+    leetify_api_key: str = ""
 
 
 class MatchUpdatePayload(BaseModel):
@@ -878,6 +885,18 @@ def external_steam_stats(payload: ExternalSteamStatsPayload):
     try:
         return fetch_steam_cs2_stats(payload.steam_id, payload.api_key)
     except ExternalStatsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/stat-engine/crawl")
+def stat_engine_crawl(payload: StatEngineCrawlPayload):
+    try:
+        return crawl_player_online(
+            query=payload.query,
+            steam_api_key=payload.steam_api_key,
+            leetify_api_key=payload.leetify_api_key,
+        )
+    except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 

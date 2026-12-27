@@ -6,6 +6,8 @@ from urllib.parse import quote, urlparse
 
 import httpx
 
+from backend.http_utils import get_system_ssl_context
+
 DICTIONARY = "ABCDEFGHJKLMNOPQRSTUVWXYZabcdefhijkmnopqrstuvwxyz23456789"
 SHARE_CODE_RE = re.compile(
     r"^CSGO-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$"
@@ -76,7 +78,7 @@ def sync_steam_matches(
     current_code = last_share_code.strip()
     discovered: list[dict[str, str]] = []
 
-    with httpx.Client(timeout=15.0) as client:
+    with httpx.Client(timeout=15.0, verify=get_system_ssl_context()) as client:
         for _ in range(max_pages):
             params = {
                 "key": api_key.strip(),
@@ -135,7 +137,7 @@ def download_demo_from_url(url: str, dest_dir: Path) -> Path:
     dem_path = dest_dir / final_name
 
     try:
-        with httpx.Client(timeout=180.0, follow_redirects=True) as client:
+        with httpx.Client(timeout=180.0, follow_redirects=True, verify=get_system_ssl_context()) as client:
             with client.stream("GET", cleaned) as resp:
                 if resp.status_code != 200:
                     raise SteamSyncError(f"Demo download failed with HTTP {resp.status_code}.")

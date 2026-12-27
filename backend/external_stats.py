@@ -2,6 +2,8 @@ from typing import Any
 
 import httpx
 
+from backend.http_utils import get_system_ssl_context
+
 LEETIFY_BASE = "https://api-public.cs-prod.leetify.com"
 STEAM_STATS_URL = "https://api.steampowered.com/ISteamUserStats/GetUserStatsForGame/v2/"
 
@@ -24,7 +26,7 @@ def fetch_leetify_profile(steam_id: str, api_key: str) -> dict[str, Any]:
         "Accept": "application/json",
     }
 
-    with httpx.Client(timeout=15.0) as client:
+    with httpx.Client(timeout=15.0, verify=get_system_ssl_context()) as client:
         try:
             prof_res = client.get(f"{LEETIFY_BASE}/v3/profile", params={"steam64_id": sid}, headers=headers)
         except httpx.HTTPError as exc:
@@ -142,7 +144,7 @@ def fetch_steam_cs2_stats(steam_id: str, api_key: str) -> dict[str, Any]:
         raise ExternalStatsError("Steam Web API Key is required (steamcommunity.com/dev/apikey).")
 
     try:
-        with httpx.Client(timeout=15.0) as client:
+        with httpx.Client(timeout=15.0, verify=get_system_ssl_context()) as client:
             res = client.get(
                 STEAM_STATS_URL,
                 params={"appid": "730", "key": key, "steamid": sid},

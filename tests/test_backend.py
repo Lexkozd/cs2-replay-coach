@@ -161,6 +161,24 @@ def test_steam_sync_and_external_stats_endpoints(client, monkeypatch):
     assert s_res.status_code == 200
     assert s_res.json()["kd_ratio"] == 1.2
 
+    # Mock Stat Engine online crawler endpoint
+    monkeypatch.setattr(
+        main_mod,
+        "crawl_player_online",
+        lambda query, steam_api_key="", leetify_api_key="": {
+            "query": query,
+            "resolved_steam_id": "76561198386265483",
+            "display_name": "donk666",
+            "sources": [{"id": "faceit_public", "status": "ok"}],
+            "aggregated_kpis": {"adr": 113.8, "kd_ratio": 1.45, "hs_pct": 60.0},
+            "online_maps": [{"map_name": "de_mirage", "matches": 973, "win_rate": 68.0}],
+        },
+    )
+    c_res = client.post("/api/stat-engine/crawl", json={"query": "76561198386265483"})
+    assert c_res.status_code == 200
+    assert c_res.json()["display_name"] == "donk666"
+    assert c_res.json()["aggregated_kpis"]["adr"] == 113.8
+
     client.delete(f"/api/steam/matches/{sm_id}")
 
 

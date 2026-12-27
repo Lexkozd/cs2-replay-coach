@@ -11,13 +11,21 @@ import {
   Gauge,
   Globe,
   Loader2,
+  PlugZap,
+  Radar as RadarIcon,
   RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react'
 import {
   api,
   copyTextToClipboard,
   formatMapName,
   formatOrdinal,
+  getCustomBackendUrl,
+  isBrowserMode,
+  probeLocalCompanion,
 } from '../api'
 import RadarComparisonChart from './RadarComparisonChart'
 import TrendLineChart from './TrendLineChart'
@@ -40,6 +48,16 @@ const PILLAR_BAR = {
   gold: 'bg-[#c99a32]',
   blue: 'bg-[#2563eb]',
   paper: 'bg-[#18181b]',
+}
+
+const SOURCE_BADGE = {
+  ok: 'drawful-stamp drawful-stamp-green',
+  private: 'drawful-stamp text-[#854d0e] bg-[#fef9c3]',
+  needs_companion: 'drawful-stamp drawful-stamp-magenta',
+  not_found: 'drawful-stamp text-[#52525b] bg-[#f3efe4]',
+  skipped: 'drawful-stamp text-[#71717a] bg-[#f3efe4]',
+  rate_limited: 'drawful-stamp drawful-stamp-coral',
+  error: 'drawful-stamp drawful-stamp-coral',
 }
 
 function LeetifyRatingBar({ label, value, max = 100 }) {
@@ -67,14 +85,21 @@ export default function ProfileHubView({
   benchmarks = [],
   careerStats,
   trends,
+  onlineIntel = null,
   leetifyData,
   downloadingKey = '',
   onProfileUpdated,
+  onOnlineIntelUpdated,
   onLeetifyFetched,
   onDownloadLeetifyMatch,
   onGoToDashboard,
 }) {
   const [subTab, setSubTab] = useState('engine') // engine | benchmarks | leetify
+  const [crawlQuery, setCrawlQuery] = useState(profile?.steam_id || profile?.display_name || '')
+  const [crawling, setCrawling] = useState(false)
+  const [crawlError, setCrawlError] = useState('')
+  const [probingCompanion, setProbingCompanion] = useState(false)
+
   const [steamId, setSteamId] = useState(profile?.steam_id || '')
   const [leetifyKey, setLeetifyKey] = useState(profile?.leetify_api_key || '')
   const [busy, setBusy] = useState(false)
@@ -85,6 +110,7 @@ export default function ProfileHubView({
   useEffect(() => {
     setSteamId(profile?.steam_id || '')
     setLeetifyKey(profile?.leetify_api_key || '')
+    setCrawlQuery(profile?.steam_id || profile?.display_name || '')
   }, [profile])
 
   const handleCopy = async (key, text) => {
@@ -92,6 +118,41 @@ export default function ProfileHubView({
     if (ok) {
       setCopiedKey(key)
       setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1800)
+    }
+  }
+
+  const runOnlineCrawl = async (targetQuery) => {
+    const q = String(targetQuery ?? crawlQuery).trim()
+    if (!q) {
+      setCrawlError('Enter a SteamID64, Steam profile URL, or FACEIT nickname.')
+      return
+    }
+    setCrawling(true)
+    setCrawlError('')
+    try {
+      const result = await api.crawlPlayerOnline({
+        query: q,
+        steam_api_key: profile?.steam_api_key || '',
+        leetify_api_key: profile?.leetify_api_key || '',
+      })
+      if (onOnlineIntelUpdated) onOnlineIntelUpdated(result)
+      if (result.leetify && onLeetifyFetched) onLeetifyFetched(result.leetify)
+    } catch (err) {
+      setCrawlError(err.message || 'Online player crawl failed.')
+    } finally {
+      setCrawling(false)
+    }
+  }
+
+  const handleProbeAndCrawl = async () => {
+    setProbingCompanion(true)
+    setCrawlError('')
+    const res = await probeLocalCompanion('http://127.0.0.1:8000')
+    setProbingCompanion(false)
+    if (res.ok) {
+      await runOnlineCrawl(crawlQuery)
+    } else {
+      setCrawlError(res.error)
     }
   }
 
@@ -116,12 +177,14 @@ export default function ProfileHubView({
   }
 
   const careerByKey = Object.fromEntries((careerStats?.radarStats || []).map((r) => [r.stat_key, r]))
-  const lp = leetifyData?.profile || {}
+  const lp = leetifyData?.profile || onlineIntel?.leetify?.profile || {}
   const lr = lp.rating || {}
   const lRanks = lp.ranks || {}
   const leetifyUrl = steamId.trim()
     ? `https://leetify.com/app/profile/${encodeURIComponent(steamId.trim())}`
     : 'https://leetify.com/'
+  const needsLocalCrawler = isBrowserMode() && !getCustomBackendUrl()
+  const ident = onlineIntel?.identity || {}
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">
@@ -137,7 +200,7 @@ export default function ProfileHubView({
             </span>
           </div>
           <p className="text-xs font-mono text-[#52525b] mt-1">
-            Built-in CS2 Stat Engine, Premier Rank Benchmarks, and live Leetify stats — all in one sketchbook.
+            Online-crawled CS2 Stat Engine (Steam + FACEIT + Leetify + Local Demos) &amp; Premier Benchmarks.
           </p>
         </div>
 
@@ -180,33 +243,220 @@ export default function ProfileHubView({
         </div>
       </section>
 
-      {/* SUB-TAB 1: OUR OWN CS2 STAT ENGINE */}
+      {/* SUB-TAB 1: HYBRID ONLINE + LOCAL STAT ENGINE */}
       {subTab === 'engine' && (
         <div className="space-y-5">
-          {careerStats?.totalMatches === 0 ? (
+          {/* Online Player Crawler Panel */}
+          <section className="drawful-card-magenta p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-display text-lg text-[#18181b] flex items-center gap-2">
+                  <RadarIcon className="w-5 h-5 text-[#e6007e]" />
+                  Online CS2 Player Crawler
+                </h3>
+                <p className="text-xs font-mono text-[#52525b] mt-0.5">
+                  Crawls public Steam Community HTML, FACEIT CS2 stats &amp; map pools, Leetify API, and Valve CS2 stats — enter your own SteamID64 or scout any player!
+                </p>
+              </div>
+              {needsLocalCrawler && (
+                <button
+                  type="button"
+                  onClick={handleProbeAndCrawl}
+                  disabled={probingCompanion || crawling}
+                  className="drawful-btn-paper px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {probingCompanion ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlugZap className="w-3.5 h-3.5 text-[#e6007e]" />}
+                  Connect Local Crawler
+                </button>
+              )}
+            </div>
+
+            {crawlError && (
+              <div className="flex items-start gap-2 rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] p-3 text-xs font-mono text-[#8f2418]">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#b43c2c]" />
+                <span>{crawlError}</span>
+              </div>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                runOnlineCrawl()
+              }}
+              className="flex flex-col sm:flex-row gap-2"
+            >
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-[#71717a] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={crawlQuery}
+                  onChange={(e) => setCrawlQuery(e.target.value)}
+                  placeholder="SteamID64 (7656...), Steam URL, or FACEIT nickname (e.g. donk666)"
+                  className="drawful-input w-full pl-8 pr-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={crawling || !crawlQuery.trim()}
+                className="drawful-btn-ink px-5 py-2 font-mono text-xs font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+              >
+                {crawling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                {crawling ? 'Crawling Web...' : 'Crawl Online Stats'}
+              </button>
+            </form>
+
+            {/* Live Crawler Sources Grid */}
+            {onlineIntel?.sources?.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+                {onlineIntel.sources.map((src) => (
+                  <div
+                    key={src.id}
+                    className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b]/80 p-3 flex flex-col justify-between gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-[11px] font-bold text-[#18181b] truncate">
+                        {src.name}
+                      </span>
+                      <span className={`text-[8.5px] shrink-0 ${SOURCE_BADGE[src.status] || SOURCE_BADGE.skipped}`}>
+                        {src.status === 'needs_companion' ? 'Local Needed' : src.status}
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] font-mono text-[#52525b] leading-snug">
+                      {src.detail}
+                    </p>
+                    <div className="flex items-center justify-between text-[9.5px] font-mono text-[#71717a] pt-0.5">
+                      <span>{src.latency_ms > 0 ? `${src.latency_ms} ms` : '—'}</span>
+                      {src.url && (
+                        <a
+                          href={src.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[#e6007e] font-bold inline-flex items-center gap-0.5 hover:underline"
+                        >
+                          Source <ExternalLink className="w-2.5 h-2.5" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Crawled Player Identity Summary */}
+            {onlineIntel && (
+              <div className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b] p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
+                  {onlineIntel.avatar_url ? (
+                    <img
+                      src={onlineIntel.avatar_url}
+                      alt={onlineIntel.display_name}
+                      className="w-14 h-14 rounded-lg border-2 border-[#18181b] object-cover shrink-0"
+                    />
+                  ) : (
+                    <div className="w-14 h-14 rounded-lg border-2 border-[#18181b] bg-[#f0ece1] flex items-center justify-center font-display text-xl text-[#e6007e] shrink-0">
+                      {(onlineIntel.display_name || '?').slice(0, 2).toUpperCase()}
+                    </div>
+                  )}
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="font-display text-xl text-[#18181b] leading-none">
+                        {onlineIntel.display_name}
+                      </h4>
+                      {onlineIntel.country && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#f0ece1] border border-[#18181b]/40 text-[10px] font-mono font-bold">
+                          {onlineIntel.country}
+                        </span>
+                      )}
+                      {ident.vac_banned || ident.game_banned ? (
+                        <span className="drawful-stamp drawful-stamp-coral text-[9px]">
+                          <ShieldAlert className="w-3 h-3" /> Ban on Record
+                        </span>
+                      ) : (
+                        <span className="drawful-stamp drawful-stamp-green text-[9px]">
+                          <ShieldCheck className="w-3 h-3" /> VAC Clean
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-[#52525b]">
+                      {onlineIntel.resolved_steam_id && <span>SteamID: {onlineIntel.resolved_steam_id}</span>}
+                      {ident.steam_level !== null && ident.steam_level !== undefined && (
+                        <span>· Steam Lvl {ident.steam_level}</span>
+                      )}
+                      {ident.cs2_hours !== null && ident.cs2_hours !== undefined && (
+                        <span>· <strong className="text-[#18181b]">{ident.cs2_hours}h CS2</strong></span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Cross-Platform Badges + Recent Form */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  {ident.faceit_level && (
+                    <div className="drawful-pencil-pill bg-[#c86455] text-[#fffdf8] px-3 py-1.5 text-center">
+                      <div className="text-[9px] font-mono uppercase opacity-90">FACEIT Lvl {ident.faceit_level}</div>
+                      <div className="font-display text-base leading-tight">
+                        {ident.faceit_elo ? `${ident.faceit_elo} ELO` : `Level ${ident.faceit_level}`}
+                      </div>
+                    </div>
+                  )}
+                  {ident.premier_rating && (
+                    <div className="drawful-pencil-pill bg-[#22864b] text-[#fffdf8] px-3 py-1.5 text-center">
+                      <div className="text-[9px] font-mono uppercase opacity-90">Premier</div>
+                      <div className="font-display text-base leading-tight">{ident.premier_rating}</div>
+                    </div>
+                  )}
+                  {ident.recent_form?.length > 0 && (
+                    <div className="rounded-md bg-[#f6f4ee] border-2 border-[#18181b] px-2.5 py-1.5">
+                      <div className="text-[9px] font-mono font-bold uppercase text-[#52525b] mb-1">
+                        Form {ident.current_streak > 0 ? `(${ident.current_streak}W)` : ''}
+                      </div>
+                      <div className="flex gap-1">
+                        {ident.recent_form.map((r, i) => (
+                          <span
+                            key={i}
+                            className={`w-5 h-5 rounded text-[10px] font-mono font-bold inline-flex items-center justify-center border border-[#18181b] ${
+                              r === 'W' ? 'bg-[#22864b] text-[#fffdf8]' : 'bg-[#c86455] text-[#fffdf8]'
+                            }`}
+                          >
+                            {r}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Hybrid Stat Engine Output */}
+          {careerStats?.mode === 'empty' ? (
             <div className="drawful-card p-10 text-center space-y-3">
               <Cpu className="w-8 h-8 mx-auto text-[#e6007e]" />
               <h3 className="font-display text-xl text-[#18181b]">
-                CS2 Stat Engine Waiting for Demos
+                Ready to Compute Your CS2 Stat Profile
               </h3>
-              <p className="text-xs font-mono text-[#52525b] max-w-md mx-auto">
-                Import at least one <code className="text-[#e6007e] font-bold">.dem</code> on the Dashboard to compute your 6-pillar Coach Rating, career radar, map pool win rates, and trend lines.
+              <p className="text-xs font-mono text-[#52525b] max-w-lg mx-auto">
+                Click <strong>Crawl Online Stats</strong> above to pull FACEIT, Steam, and Leetify stats immediately — or import <code className="text-[#e6007e] font-bold">.dem</code> replays on the Dashboard to blend tick-level stats!
               </p>
               <button
                 type="button"
                 onClick={onGoToDashboard}
-                className="drawful-btn-ink px-4 py-2 text-xs font-mono font-bold uppercase cursor-pointer"
+                className="drawful-btn-paper px-4 py-2 text-xs font-mono font-bold uppercase cursor-pointer"
               >
                 Go to Dashboard
               </button>
             </div>
           ) : (
             <>
-              {/* Composite Rating Hero + 6 Skill Pillars */}
-              <div className="grid grid-cols-1 xl:grid-cols-[280px_1fr] gap-4">
-                <section className="drawful-card-magenta p-5 flex flex-col items-center justify-center text-center gap-2">
+              <div className="grid grid-cols-1 xl:grid-cols-[290px_1fr] gap-4">
+                <section className="drawful-card-gold p-5 flex flex-col items-center justify-center text-center gap-2">
                   <span className="drawful-stamp drawful-stamp-green text-[9.5px]">
-                    Local CS2 Stat Engine
+                    {careerStats.mode === 'hybrid'
+                      ? `Hybrid · Online + ${careerStats.totalMatches} Demos`
+                      : careerStats.mode === 'online'
+                      ? `Online Crawled (${careerStats.onlineMatches || 'Live'})`
+                      : `Local Engine (${careerStats.totalMatches} Demos)`}
                   </span>
                   <div className="font-display text-6xl text-[#18181b] leading-none mt-1">
                     {careerStats.coachRating.toFixed(0)}
@@ -227,9 +477,9 @@ export default function ProfileHubView({
                       <div className="font-bold text-[#1f7a44]">{careerStats.winRate.toFixed(0)}%</div>
                     </div>
                     <div>
-                      <div className="text-[#52525b] text-[9.5px] uppercase">K/D</div>
+                      <div className="text-[#52525b] text-[9.5px] uppercase">Avg K/D</div>
                       <div className="font-bold text-[#18181b]">
-                        {(careerStats.totalKills / Math.max(1, careerStats.totalDeaths)).toFixed(2)}
+                        {Number(careerStats.averages?.kd_ratio || 0).toFixed(2)}
                       </div>
                     </div>
                   </div>
@@ -238,8 +488,11 @@ export default function ProfileHubView({
                 <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {careerStats.pillars.map((pillar) => (
                     <div key={pillar.key} className={`${PILLAR_CARD[pillar.color] || 'drawful-card'} p-4 flex flex-col justify-between gap-2`}>
-                      <div className="flex items-baseline justify-between gap-2">
-                        <h3 className="font-display text-base text-[#18181b]">{pillar.label}</h3>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="font-display text-base text-[#18181b] leading-tight">{pillar.label}</h3>
+                          <span className="text-[9.5px] font-mono text-[#71717a]">{pillar.source}</span>
+                        </div>
                         <span className="font-display text-2xl text-[#18181b]">{pillar.score}</span>
                       </div>
                       <div className="h-2.5 w-full rounded-[2px] border border-[#18181b] bg-[#ede9de] overflow-hidden">
@@ -281,7 +534,10 @@ export default function ProfileHubView({
                       {careerStats.strengths.map((s) => (
                         <div key={s.stat_key} className="drawful-card-green p-3 flex items-center justify-between gap-3">
                           <div>
-                            <div className="font-display text-sm text-[#18181b]">{s.label}</div>
+                            <div className="font-display text-sm text-[#18181b]">
+                              {s.label}{' '}
+                              <span className="text-[9.5px] font-mono text-[#52525b]">({s.source})</span>
+                            </div>
                             <div className="text-[11px] font-mono text-[#52525b]">
                               You <strong className="text-[#1f7a44]">{s.player_display}</strong> vs avg {s.rank_avg_display}
                             </div>
@@ -293,7 +549,7 @@ export default function ProfileHubView({
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs font-mono text-[#52525b]">Play more matches or compare a lower tier to highlight standout strengths.</p>
+                    <p className="text-xs font-mono text-[#52525b]">Crawl online stats or play more matches to reveal strengths.</p>
                   )}
                 </section>
 
@@ -310,7 +566,10 @@ export default function ProfileHubView({
                       {careerStats.focusAreas.map((s) => (
                         <div key={s.stat_key} className="drawful-card-coral p-3 flex items-center justify-between gap-3">
                           <div>
-                            <div className="font-display text-sm text-[#18181b]">{s.label}</div>
+                            <div className="font-display text-sm text-[#18181b]">
+                              {s.label}{' '}
+                              <span className="text-[9.5px] font-mono text-[#52525b]">({s.source})</span>
+                            </div>
                             <div className="text-[11px] font-mono text-[#52525b]">
                               You <strong className="text-[#b43c2c]">{s.player_display}</strong> vs avg {s.rank_avg_display}
                             </div>
@@ -322,70 +581,70 @@ export default function ProfileHubView({
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs font-mono text-[#1f7a44]">No major career leaks against {selectedTier} — try benchmarking the next rank tier up!</p>
+                    <p className="text-xs font-mono text-[#1f7a44]">No major career leaks against {selectedTier} — try benchmarking a higher rank tier!</p>
                   )}
                 </section>
               </div>
 
-              {/* Map Pool Breakdown */}
-              <section className="drawful-card overflow-hidden">
-                <div className="px-5 py-3.5 border-b-2 border-[#18181b] bg-[#f0ece1] flex items-center justify-between">
-                  <h3 className="font-display text-lg text-[#18181b]">Map Pool Breakdown</h3>
-                  <span className="text-[11px] font-mono text-[#52525b]">
-                    {careerStats.mapBreakdown.length} map{careerStats.mapBreakdown.length === 1 ? '' : 's'} played
-                  </span>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#f9f7f2] text-[10px] font-mono font-bold uppercase text-[#52525b] border-b-2 border-[#18181b]/15">
-                        <th className="px-4 py-2.5">Map</th>
-                        <th className="px-3 py-2.5 text-right">Matches</th>
-                        <th className="px-3 py-2.5 text-right">W-L-T</th>
-                        <th className="px-3 py-2.5 text-right">Win %</th>
-                        <th className="px-3 py-2.5 text-right">Avg Score</th>
-                        <th className="px-3 py-2.5 text-right">Avg ADR</th>
-                        <th className="px-3 py-2.5 text-right">Avg KAST</th>
-                        <th className="px-3 py-2.5 text-right">Avg K/D</th>
-                        <th className="px-4 py-2.5 text-right">Avg %ile</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {careerStats.mapBreakdown.map((row) => (
-                        <tr key={row.map_name} className="border-t border-[#18181b]/12 hover:bg-[#f6f4ee] text-xs font-mono">
-                          <td className="px-4 py-3 font-display text-sm text-[#18181b]">
-                            {formatMapName(row.map_name)}
-                          </td>
-                          <td className="px-3 py-3 text-right">{row.matches}</td>
-                          <td className="px-3 py-3 text-right text-[#52525b]">
-                            {row.wins}-{row.losses}-{row.ties}
-                          </td>
-                          <td className="px-3 py-3 text-right font-bold text-[#1f7a44]">
-                            {row.winRate.toFixed(0)}%
-                          </td>
-                          <td className="px-3 py-3 text-right">
-                            {row.avgTeamScore.toFixed(1)}-{row.avgEnemyScore.toFixed(1)}
-                          </td>
-                          <td className="px-3 py-3 text-right font-bold text-[#e6007e]">
-                            {row.avgAdr.toFixed(1)}
-                          </td>
-                          <td className="px-3 py-3 text-right">{row.avgKast.toFixed(1)}%</td>
-                          <td className="px-3 py-3 text-right">{row.avgKd.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-right font-bold">
-                            {formatOrdinal(row.avgPercentile)}
-                          </td>
+              {/* Combined Map Pool Breakdown (Local + Crawled FACEIT) */}
+              {careerStats.mapBreakdown.length > 0 && (
+                <section className="drawful-card overflow-hidden">
+                  <div className="px-5 py-3.5 border-b-2 border-[#18181b] bg-[#f0ece1] flex items-center justify-between">
+                    <h3 className="font-display text-lg text-[#18181b]">Map Pool Breakdown</h3>
+                    <span className="text-[11px] font-mono text-[#52525b]">
+                      {careerStats.mapBreakdown.length} maps (online crawled + local demos)
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="bg-[#f9f7f2] text-[10px] font-mono font-bold uppercase text-[#52525b] border-b-2 border-[#18181b]/15">
+                          <th className="px-4 py-2.5">Map</th>
+                          <th className="px-3 py-2.5">Source</th>
+                          <th className="px-3 py-2.5 text-right">Matches</th>
+                          <th className="px-3 py-2.5 text-right">W-L</th>
+                          <th className="px-3 py-2.5 text-right">Win %</th>
+                          <th className="px-3 py-2.5 text-right">ADR</th>
+                          <th className="px-3 py-2.5 text-right">K/D</th>
+                          <th className="px-4 py-2.5 text-right">HS %</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
+                      </thead>
+                      <tbody>
+                        {careerStats.mapBreakdown.map((row) => (
+                          <tr key={row.map_name} className="border-t border-[#18181b]/12 hover:bg-[#f6f4ee] text-xs font-mono">
+                            <td className="px-4 py-3 font-display text-sm text-[#18181b]">
+                              {formatMapName(row.map_name)}
+                            </td>
+                            <td className="px-3 py-3">
+                              <span className="px-2 py-0.5 rounded bg-[#f0ece1] border border-[#18181b]/30 text-[9.5px] font-bold">
+                                {row.source}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 text-right">{row.matches}</td>
+                            <td className="px-3 py-3 text-right text-[#52525b]">
+                              {row.wins}-{row.losses}
+                            </td>
+                            <td className="px-3 py-3 text-right font-bold text-[#1f7a44]">
+                              {row.winRate.toFixed(0)}%
+                            </td>
+                            <td className="px-3 py-3 text-right font-bold text-[#e6007e]">
+                              {row.avgAdr.toFixed(1)}
+                            </td>
+                            <td className="px-3 py-3 text-right">{row.avgKd.toFixed(2)}</td>
+                            <td className="px-4 py-3 text-right">{row.avgHs.toFixed(0)}%</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              )}
             </>
           )}
         </div>
       )}
 
-      {/* SUB-TAB 2: RANK BENCHMARKS (with Your Career Avg side-by-side!) */}
+      {/* SUB-TAB 2: RANK BENCHMARKS */}
       {subTab === 'benchmarks' && (
         <section className="drawful-card overflow-hidden">
           <div className="px-5 py-4 border-b-2 border-[#18181b] flex flex-wrap items-center justify-between gap-3 bg-[#f0ece1]">
@@ -394,7 +653,7 @@ export default function ProfileHubView({
                 Premier Rank Benchmarks — {selectedTier}
               </h3>
               <p className="text-xs font-mono text-[#52525b] mt-0.5">
-                Static seed baselines blended with crowd-sourced lobby players, compared side-by-side against your career average.
+                Static seed baselines + crowd-sourced lobby players, compared directly against your blended Stat Engine profile.
               </p>
             </div>
           </div>
@@ -428,7 +687,7 @@ export default function ProfileHubView({
                       </td>
                       <td className="px-3 py-3 text-[11px] font-mono text-[#52525b]">{b.category}</td>
                       <td className="px-3 py-3 text-xs font-mono font-bold text-right">
-                        {mine ? (
+                        {mine && mine.source !== 'Rank Baseline' ? (
                           <span className={mine.status === 'strength' ? 'text-[#1f7a44]' : mine.status === 'focus' ? 'text-[#b43c2c]' : 'text-[#e6007e]'}>
                             {mine.player_display} ({formatOrdinal(mine.percentile)})
                           </span>
@@ -460,7 +719,7 @@ export default function ProfileHubView({
         </section>
       )}
 
-      {/* SUB-TAB 3: LEETIFY LIVE STATS (csstats.gg removed!) */}
+      {/* SUB-TAB 3: LEETIFY LIVE STATS */}
       {subTab === 'leetify' && (
         <section className="drawful-card p-5 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -470,7 +729,7 @@ export default function ProfileHubView({
                 Leetify Live CS2 Stats
               </h3>
               <p className="text-xs font-mono text-[#52525b] mt-0.5">
-                Official Leetify Public CS API (<code className="text-[#e6007e] font-bold">api-public.cs-prod.leetify.com</code>) — no csstats clutter.
+                Official Leetify Public CS API (<code className="text-[#e6007e] font-bold">api-public.cs-prod.leetify.com</code>).
               </p>
             </div>
             <div className="flex flex-wrap gap-2 text-[10px] font-mono font-bold">
@@ -538,7 +797,7 @@ export default function ProfileHubView({
             </button>
           </div>
 
-          {leetifyData ? (
+          {leetifyData || onlineIntel?.leetify ? (
             <div className="pt-3 space-y-4 border-t-2 border-dashed border-[#18181b]/20">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="drawful-card-gold p-3 text-center">
@@ -574,7 +833,7 @@ export default function ProfileHubView({
                 </div>
               )}
 
-              {leetifyData.recent_matches?.length > 0 && (
+              {((leetifyData || onlineIntel?.leetify)?.recent_matches || []).length > 0 && (
                 <div className="overflow-x-auto rounded-lg border-2 border-[#18181b]">
                   <table className="w-full text-left border-collapse">
                     <thead>
@@ -586,7 +845,7 @@ export default function ProfileHubView({
                       </tr>
                     </thead>
                     <tbody>
-                      {leetifyData.recent_matches.slice(0, 10).map((rm, i) => {
+                      {((leetifyData || onlineIntel?.leetify)?.recent_matches || []).slice(0, 10).map((rm, i) => {
                         const dlKey = `prof-lf-${rm.id || i}`
                         const copyUrl = rm.replay_url || rm.match_url || ''
                         const isCopied = copiedKey === dlKey
