@@ -16,8 +16,8 @@ function StatusPill({ status }) {
   )
 }
 
-export default function MatchDetailsTabs({ insights, matchDetail }) {
-  const [tab, setTab] = useState('breakdown')
+export default function MatchDetailsTabs({ insights, matchDetail, initialTab = 'breakdown' }) {
+  const [tab, setTab] = useState(initialTab)
   const stats = insights?.stats || []
   const players = matchDetail?.players || []
   const ctPlayers = players.filter((p) => p.team === 'CT')
