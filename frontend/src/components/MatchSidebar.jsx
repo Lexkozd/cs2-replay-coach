@@ -1,5 +1,6 @@
-import { Download, ExternalLink, FolderDown, Globe, Loader2, Plus, Star, Trash2, UploadCloud } from 'lucide-react'
-import { formatMapName, formatOrdinal, formatShortDate } from '../api'
+import { useState } from 'react'
+import { Check, Copy, Download, ExternalLink, FolderDown, Globe, Loader2, Plus, Star, Trash2, UploadCloud } from 'lucide-react'
+import { copyTextToClipboard, formatMapName, formatOrdinal, formatShortDate } from '../api'
 
 const GRADE_STYLES = {
   S: 'bg-[#e6007e] text-[#fffdf8] border-[#18181b]',
@@ -42,6 +43,15 @@ export default function MatchSidebar({
   const winRate = matches.length ? Math.round((wins / matches.length) * 100) : 0
   const unanalyzedSteam = steamMatches.filter((sm) => sm.status !== 'ANALYZED')
   const syncedTotal = unanalyzedSteam.length + leetifyMatches.length
+  const [copiedKey, setCopiedKey] = useState('')
+
+  const handleCopy = async (key, text) => {
+    const ok = await copyTextToClipboard(text)
+    if (ok) {
+      setCopiedKey(key)
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1800)
+    }
+  }
 
   // Show favorites first, then newest
   const sortedMatches = [...matches].sort((a, b) => {
@@ -234,6 +244,8 @@ export default function MatchSidebar({
             {unanalyzedSteam.map((sm) => {
               const dlKey = `steam-${sm.id}`
               const isBusy = downloadingKey === dlKey
+              const copyUrl = sm.demo_url || sm.steam_launch_url || sm.share_code
+              const isCopied = copiedKey === dlKey
               return (
                 <div key={dlKey} className="drawful-card-gold p-2.5 space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -249,19 +261,30 @@ export default function MatchSidebar({
                       Steam
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => onDownloadSteamMatch && onDownloadSteamMatch(sm)}
-                    className="w-full drawful-btn-paper px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    {isBusy ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <Download className="w-3 h-3 text-[#e6007e]" />
-                    )}
-                    {isBusy ? 'Downloading...' : sm.demo_url ? 'Download Demo' : 'Download in CS2'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => onDownloadSteamMatch && onDownloadSteamMatch(sm)}
+                      className="flex-1 drawful-btn-paper px-2 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Download className="w-3 h-3 text-[#e6007e]" />
+                      )}
+                      {isBusy ? 'Saving...' : sm.demo_url ? 'Download' : 'CS2'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(dlKey, copyUrl)}
+                      title="Copy download link"
+                      className="drawful-btn-paper px-2 py-1.5 text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                    >
+                      {isCopied ? <Check className="w-3 h-3 text-[#22864b]" /> : <Copy className="w-3 h-3" />}
+                      {isCopied ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
                 </div>
               )
             })}
@@ -270,6 +293,8 @@ export default function MatchSidebar({
               const dlKey = `leetify-${rm.id || idx}`
               const isBusy = downloadingKey === dlKey
               const hasDirectReplay = Boolean(rm.replay_url)
+              const copyUrl = rm.replay_url || rm.match_url || ''
+              const isCopied = copiedKey === dlKey
               return (
                 <div key={dlKey} className="drawful-card-green p-2.5 space-y-2">
                   <div className="flex items-start justify-between gap-2">
@@ -294,25 +319,34 @@ export default function MatchSidebar({
                       </span>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => onDownloadLeetifyMatch && onDownloadLeetifyMatch(rm, dlKey)}
-                    className="w-full drawful-btn-paper px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    {isBusy ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : hasDirectReplay ? (
-                      <Download className="w-3 h-3 text-[#22864b]" />
-                    ) : (
-                      <ExternalLink className="w-3 h-3 text-[#22864b]" />
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => onDownloadLeetifyMatch && onDownloadLeetifyMatch(rm, dlKey)}
+                      className="flex-1 drawful-btn-paper px-2 py-1.5 text-[10px] font-mono font-bold uppercase inline-flex items-center justify-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      {isBusy ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : hasDirectReplay ? (
+                        <Download className="w-3 h-3 text-[#22864b]" />
+                      ) : (
+                        <ExternalLink className="w-3 h-3 text-[#22864b]" />
+                      )}
+                      {isBusy ? 'Saving...' : hasDirectReplay ? 'Download' : 'Leetify'}
+                    </button>
+                    {copyUrl && (
+                      <button
+                        type="button"
+                        onClick={() => handleCopy(dlKey, copyUrl)}
+                        title="Copy download link"
+                        className="drawful-btn-paper px-2 py-1.5 text-[10px] font-mono font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                      >
+                        {isCopied ? <Check className="w-3 h-3 text-[#22864b]" /> : <Copy className="w-3 h-3" />}
+                        {isCopied ? 'Copied' : 'Copy'}
+                      </button>
                     )}
-                    {isBusy
-                      ? 'Downloading...'
-                      : hasDirectReplay
-                      ? 'Download Demo'
-                      : 'Open on Leetify'}
-                  </button>
+                  </div>
                 </div>
               )
             })}

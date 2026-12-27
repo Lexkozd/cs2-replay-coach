@@ -18,12 +18,18 @@ import {
   X,
 } from 'lucide-react'
 import {
+  addSavedDownloadLink,
   api,
+  extractShareCode,
   formatMapName,
   formatShortDate,
   getCustomBackendUrl,
+  getSavedDownloadLinks,
+  hasShareCode,
   isBrowserMode,
+  isHttpDemoUrl,
   ordinalSuffix,
+  removeSavedDownloadLink,
 } from './api'
 import CoachingCards from './components/CoachingCards'
 import DemoUploadModal from './components/DemoUploadModal'
@@ -167,6 +173,7 @@ export default function App() {
   const [matches, setMatches] = useState([])
   const [steamMatches, setSteamMatches] = useState([])
   const [leetifyMatches, setLeetifyMatches] = useState([])
+  const [savedLinks, setSavedLinks] = useState([])
   const [selectedMatchId, setSelectedMatchId] = useState(null)
   const [compareTier, setCompareTier] = useState('10k-15k (Blue)')
   const [matchDetail, setMatchDetail] = useState(null)
@@ -195,8 +202,10 @@ export default function App() {
     if (!profile) {
       setSteamMatches([])
       setLeetifyMatches([])
+      setSavedLinks([])
       return
     }
+    setSavedLinks(getSavedDownloadLinks(profile.id))
     try {
       const smList = await api.getSteamMatches(profile.id)
       setSteamMatches(Array.isArray(smList) ? smList : [])
@@ -574,6 +583,69 @@ export default function App() {
     }
   }
 
+  const handlePasteDownloadLink = async (rawInput, rankTier) => {
+    if (!activeProfile) throw new Error('Select a profile first.')
+    const cleaned = String(rawInput || '').trim()
+    if (!cleaned) throw new Error('Paste a download link or CSGO-... share code first.')
+
+    // Case 1: CS2 share code or steam://rungame/... link
+    if (hasShareCode(cleaned)) {
+      const code = extractShareCode(cleaned)
+      const rec = await api.addSteamMatch({
+        profile_id: activeProfile.id,
+        share_code: code,
+      })
+      const list = await api.getSteamMatches(activeProfile.id)
+      setSteamMatches(Array.isArray(list) ? list : [])
+      const msg = `Added & decoded ${rec.share_code} (Match #${rec.match_id_decoded}) — click Copy Link or Download in CS2.`
+      setDownloadNotice(msg)
+      return msg
+    }
+
+    // Case 2: Direct HTTP(S) .dem / .dem.bz2 download URL
+    if (isHttpDemoUrl(cleaned)) {
+      const canBackendDownload = !isBrowserMode() || Boolean(getCustomBackendUrl())
+      if (canBackendDownload) {
+        const res = await api.downloadAndAnalyzeDemo({
+          profile_id: activeProfile.id,
+          demo_url: cleaned,
+          rank_tier: rankTier || activeProfile.rank_tier,
+        })
+        const msg = `Downloaded & analyzed ${formatMapName(res.match.map_name)} (${res.match.score_team}-${res.match.score_enemy})!`
+        setDownloadNotice(msg)
+        await handleUploaded(res, 'downloaded')
+        return msg
+      }
+
+      // Standalone browser mode: save the link with Copy/Download buttons & trigger browser download
+      const filename = cleaned.split('/').pop()?.split('?')[0] || 'demo_download'
+      const updatedLinks = addSavedDownloadLink(activeProfile.id, cleaned, filename)
+      setSavedLinks(updatedLinks)
+
+      const a = document.createElement('a')
+      a.href = cleaned
+      a.target = '_blank'
+      a.rel = 'noreferrer'
+      a.download = ''
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+
+      const msg = `Saved link & started download for ${filename}. Once downloaded, drop the .dem into Downloaded (or connect Start-CS2ReplayCoach.bat to auto-analyze URLs).`
+      setDownloadNotice(msg)
+      return msg
+    }
+
+    throw new Error(
+      'Unrecognized link. Paste an http(s):// .dem/.dem.bz2 URL, a steam:// CS2 download link, or a CSGO-xxxxx-... share code.',
+    )
+  }
+
+  const handleRemoveSavedLink = (linkId) => {
+    if (!activeProfile) return
+    setSavedLinks(removeSavedDownloadLink(activeProfile.id, linkId))
+  }
+
   const handleCompanionConnected = async () => {
     if (!activeProfile) return
     await tryAutoSteamSync(activeProfile)
@@ -891,7 +963,9 @@ export default function App() {
               matches={matches}
               steamMatches={steamMatches}
               leetifyMatches={leetifyMatches}
+              savedLinks={savedLinks}
               rankTiers={rankTiers}
+              defaultRankTier={compareTier || activeProfile.rank_tier}
               selectedId={selectedMatchId}
               downloadingKey={downloadingKey}
               onSelectMatch={handleSelectMatch}
@@ -902,6 +976,8 @@ export default function App() {
               onOpenSettings={() => setActiveNav('settings')}
               onDownloadSteamMatch={handleDownloadSteamMatch}
               onDownloadLeetifyMatch={handleDownloadLeetifyMatch}
+              onPasteDownloadLink={handlePasteDownloadLink}
+              onRemoveSavedLink={handleRemoveSavedLink}
             />
           ) : matches.length === 0 ? (
             <EmptyMatchUpload
@@ -1080,6 +1156,7 @@ export default function App() {
         defaultRankTier={compareTier || activeProfile.rank_tier}
         onClose={() => setUploadState({ open: false, tab: 'upload' })}
         onUploaded={handleUploaded}
+        onPasteDownloadLink={handlePasteDownloadLink}
       />
 
       {profileModal === 'create' && (

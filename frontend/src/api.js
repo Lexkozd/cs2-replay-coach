@@ -5,11 +5,94 @@ let resolvedMode = null // 'browser' | 'server'
 let modePromise = null
 
 const SHARE_CODE_EXTRACT_RE = /CSGO-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}-[A-Za-z0-9]{5}/i
+const SAVED_LINKS_KEY = 'cs2_replay_coach_saved_links_v1'
 
 export function extractShareCode(raw) {
   const text = String(raw || '').trim()
   const match = text.match(SHARE_CODE_EXTRACT_RE)
   return match ? match[0] : text
+}
+
+export function hasShareCode(raw) {
+  return SHARE_CODE_EXTRACT_RE.test(String(raw || ''))
+}
+
+export function isHttpDemoUrl(raw) {
+  return /^https?:\/\/\S+/i.test(String(raw || '').trim())
+}
+
+export async function copyTextToClipboard(text) {
+  const value = String(text || '')
+  if (!value) return false
+  try {
+    if (navigator?.clipboard?.writeText) {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch {
+    // Fall back to textarea selection
+  }
+  try {
+    const el = document.createElement('textarea')
+    el.value = value
+    el.setAttribute('readonly', '')
+    el.style.position = 'fixed'
+    el.style.opacity = '0'
+    document.body.appendChild(el)
+    el.select()
+    const ok = document.execCommand('copy')
+    el.remove()
+    return ok
+  } catch {
+    return false
+  }
+}
+
+export function getSavedDownloadLinks(profileId) {
+  try {
+    const raw = localStorage.getItem(SAVED_LINKS_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(parsed)) return []
+    return profileId
+      ? parsed.filter((item) => Number(item.profile_id) === Number(profileId))
+      : parsed
+  } catch {
+    return []
+  }
+}
+
+export function addSavedDownloadLink(profileId, url, label = '') {
+  const cleaned = String(url || '').trim()
+  if (!cleaned) return []
+  const all = getSavedDownloadLinks(null)
+  const existing = all.find(
+    (item) => Number(item.profile_id) === Number(profileId) && item.url === cleaned,
+  )
+  if (!existing) {
+    all.unshift({
+      id: Date.now(),
+      profile_id: Number(profileId),
+      url: cleaned,
+      label: String(label || '').trim(),
+      added_at: new Date().toISOString(),
+    })
+    try {
+      localStorage.setItem(SAVED_LINKS_KEY, JSON.stringify(all.slice(0, 50)))
+    } catch {
+      // ignore
+    }
+  }
+  return getSavedDownloadLinks(profileId)
+}
+
+export function removeSavedDownloadLink(profileId, linkId) {
+  const all = getSavedDownloadLinks(null).filter((item) => item.id !== linkId)
+  try {
+    localStorage.setItem(SAVED_LINKS_KEY, JSON.stringify(all))
+  } catch {
+    // ignore
+  }
+  return getSavedDownloadLinks(profileId)
 }
 
 export async function probeLocalCompanion(url = 'http://127.0.0.1:8000') {

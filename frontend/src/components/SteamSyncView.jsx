@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   KeyRound,
@@ -15,6 +17,7 @@ import {
 } from 'lucide-react'
 import {
   api,
+  copyTextToClipboard,
   extractShareCode,
   getCustomBackendUrl,
   isBrowserMode,
@@ -44,6 +47,15 @@ export default function SteamSyncView({
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [copiedId, setCopiedId] = useState(null)
+
+  const handleCopyLink = async (id, text) => {
+    const ok = await copyTextToClipboard(text)
+    if (ok) {
+      setCopiedId(id)
+      setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800)
+    }
+  }
 
   useEffect(() => {
     setSteamId(profile?.steam_id || '')
@@ -467,6 +479,14 @@ export default function SteamSyncView({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyLink(sm.id, sm.demo_url || sm.steam_launch_url || sm.share_code)}
+                        className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                      >
+                        {copiedId === sm.id ? <Check className="w-3 h-3 text-[#22864b]" /> : <Copy className="w-3 h-3" />}
+                        {copiedId === sm.id ? 'Copied!' : 'Copy Link'}
+                      </button>
                       {sm.steam_launch_url && (
                         <a
                           href={sm.steam_launch_url}

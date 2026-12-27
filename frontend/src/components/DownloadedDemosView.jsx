@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react'
 import {
   Check,
+  ClipboardPaste,
+  Copy,
   Download,
   ExternalLink,
   FolderDown,
   Globe,
   LayoutGrid,
+  Link2,
   List,
   Loader2,
   Map as MapIcon,
@@ -19,7 +22,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { api, formatMapName, formatOrdinal, formatShortDate } from '../api'
+import { api, copyTextToClipboard, formatMapName, formatOrdinal, formatShortDate } from '../api'
 
 const RESULT_BADGE = {
   WIN: 'drawful-stamp drawful-stamp-green',
@@ -295,7 +298,9 @@ export default function DownloadedDemosView({
   matches = [],
   steamMatches = [],
   leetifyMatches = [],
+  savedLinks = [],
   rankTiers = [],
+  defaultRankTier = '10k-15k (Blue)',
   selectedId,
   downloadingKey = '',
   onSelectMatch,
@@ -306,6 +311,8 @@ export default function DownloadedDemosView({
   onOpenSettings,
   onDownloadSteamMatch,
   onDownloadLeetifyMatch,
+  onPasteDownloadLink,
+  onRemoveSavedLink,
 }) {
   const [search, setSearch] = useState('')
   const [resultFilter, setResultFilter] = useState('ALL') // ALL | FAV | WIN | LOSS | TIE
@@ -315,6 +322,51 @@ export default function DownloadedDemosView({
   const [sortBy, setSortBy] = useState('pinned_newest')
   const [viewMode, setViewMode] = useState('cards') // cards | table
   const [editingId, setEditingId] = useState(null)
+
+  const [pastedLink, setPastedLink] = useState('')
+  const [linkRankTier, setLinkRankTier] = useState(defaultRankTier)
+  const [pasteBusy, setPasteBusy] = useState(false)
+  const [pasteError, setPasteError] = useState('')
+  const [copiedKey, setCopiedKey] = useState('')
+
+  const handleCopy = async (key, text) => {
+    const ok = await copyTextToClipboard(text)
+    if (ok) {
+      setCopiedKey(key)
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1800)
+    }
+  }
+
+  const handleClipboardPaste = async () => {
+    setPasteError('')
+    try {
+      if (navigator?.clipboard?.readText) {
+        const txt = await navigator.clipboard.readText()
+        if (txt?.trim()) {
+          setPastedLink(txt.trim())
+          return
+        }
+      }
+      setPasteError('Clipboard is empty or blocked — press Ctrl+V directly inside the box.')
+    } catch {
+      setPasteError('Browser blocked clipboard read — press Ctrl+V directly inside the box.')
+    }
+  }
+
+  const handlePasteSubmit = async (e) => {
+    e.preventDefault()
+    if (!pastedLink.trim() || !onPasteDownloadLink) return
+    setPasteBusy(true)
+    setPasteError('')
+    try {
+      await onPasteDownloadLink(pastedLink.trim(), linkRankTier)
+      setPastedLink('')
+    } catch (err) {
+      setPasteError(err.message || 'Could not process that download link.')
+    } finally {
+      setPasteBusy(false)
+    }
+  }
 
   const uniqueMaps = useMemo(
     () => Array.from(new Set(matches.map((m) => m.map_name).filter(Boolean))).sort(),
@@ -384,10 +436,67 @@ export default function DownloadedDemosView({
 
   const favCount = matches.filter((m) => m.is_favorite).length
   const unanalyzedSteam = steamMatches.filter((sm) => sm.status !== 'ANALYZED')
-  const pendingCount = unanalyzedSteam.length + leetifyMatches.length
+  const pendingCount = unanalyzedSteam.length + leetifyMatches.length + savedLinks.length
 
   return (
     <div className="space-y-5">
+      {/* Paste Download Link Bar */}
+      <form onSubmit={handlePasteSubmit} className="drawful-card-magenta p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display text-base text-[#18181b] flex items-center gap-2">
+              <Link2 className="w-4 h-4 text-[#e6007e]" />
+              Paste a Demo Download Link or Share Code
+            </h3>
+            <p className="text-[11px] font-mono text-[#52525b] mt-0.5">
+              Paste a direct <code className="font-bold text-[#18181b]">.dem</code> / <code className="font-bold text-[#18181b]">.dem.bz2</code> URL, a <code className="font-bold text-[#e6007e]">steam://</code> download link, or a <code className="font-bold text-[#e6007e]">CSGO-...</code> code.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleClipboardPaste}
+            className="drawful-btn-paper px-2.5 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <ClipboardPaste className="w-3.5 h-3.5 text-[#e6007e]" />
+            Paste from Clipboard
+          </button>
+        </div>
+
+        {pasteError && (
+          <div className="rounded-md border-2 border-[#b43c2c] bg-[#fff0ed] px-3 py-1.5 text-[11px] font-mono text-[#8f2418]">
+            {pasteError}
+          </div>
+        )}
+
+        <div className="flex flex-col md:flex-row gap-2">
+          <input
+            type="text"
+            value={pastedLink}
+            onChange={(e) => setPastedLink(e.target.value)}
+            placeholder="https://replay.../match.dem.bz2  or  steam://rungame/730/...  or  CSGO-xxxxx-..."
+            className="drawful-input flex-1 px-3 py-2 text-xs font-mono"
+          />
+          <select
+            value={linkRankTier}
+            onChange={(e) => setLinkRankTier(e.target.value)}
+            className="drawful-input px-2.5 py-2 text-xs font-mono cursor-pointer"
+            aria-label="Rank tier for pasted demo"
+          >
+            {rankTiers.map((t) => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            disabled={pasteBusy || !pastedLink.trim()}
+            className="drawful-btn-ink px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-45"
+          >
+            {pasteBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            {pasteBusy ? 'Importing...' : 'Download / Add Link'}
+          </button>
+        </div>
+      </form>
+
       {/* Header + Toolbar */}
       <section className="drawful-card p-5 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -897,9 +1006,58 @@ export default function DownloadedDemosView({
                 </tr>
               </thead>
               <tbody>
+                {savedLinks.map((item) => {
+                  const copyId = `saved-${item.id}`
+                  const isCopied = copiedKey === copyId
+                  return (
+                    <tr key={copyId} className="border-t border-[#18181b]/15 text-xs">
+                      <td className="px-4 py-3">
+                        <span className="drawful-stamp drawful-stamp-magenta text-[9px]">Link</span>
+                      </td>
+                      <td className="px-3 py-3 font-mono font-bold text-[#18181b] max-w-[320px] truncate" title={item.url}>
+                        {item.label || item.url}
+                      </td>
+                      <td className="px-3 py-3 font-mono text-[#52525b]">Pasted URL</td>
+                      <td className="px-3 py-3 font-mono text-[#71717a]">—</td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(copyId, item.url)}
+                          className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                        >
+                          {isCopied ? <Check className="w-3 h-3 text-[#22864b]" /> : <Copy className="w-3 h-3" />}
+                          {isCopied ? 'Copied!' : 'Copy Link'}
+                        </button>
+                        <a
+                          href={item.url}
+                          download
+                          target="_blank"
+                          rel="noreferrer"
+                          className="drawful-btn-ink inline-flex items-center gap-1 px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase"
+                        >
+                          <Download className="w-3 h-3" />
+                          Download
+                        </a>
+                        {onRemoveSavedLink && (
+                          <button
+                            type="button"
+                            onClick={() => onRemoveSavedLink(item.id)}
+                            className="p-1.5 rounded hover:bg-[#fff0ed] text-[#71717a] hover:text-[#b43c2c] align-middle cursor-pointer"
+                            aria-label="Remove saved link"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  )
+                })}
+
                 {leetifyMatches.map((rm, idx) => {
                   const dlKey = `leetify-${rm.id || idx}`
                   const isBusy = downloadingKey === dlKey
+                  const copyUrl = rm.replay_url || rm.match_url || ''
+                  const isCopied = copiedKey === dlKey
                   return (
                     <tr key={`dl-lf-${rm.id || idx}`} className="border-t border-[#18181b]/15 text-xs">
                       <td className="px-4 py-3">
@@ -923,19 +1081,29 @@ export default function DownloadedDemosView({
                       <td className="px-3 py-3 font-mono font-bold text-[#18181b]">
                         {rm.kda_display || '—'}
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                        {copyUrl && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopy(dlKey, copyUrl)}
+                            className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                          >
+                            {isCopied ? <Check className="w-3 h-3 text-[#22864b]" /> : <Copy className="w-3 h-3" />}
+                            {isCopied ? 'Copied!' : 'Copy Link'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => onDownloadLeetifyMatch && onDownloadLeetifyMatch(rm, dlKey)}
-                          className="drawful-btn-paper inline-flex items-center gap-1.5 px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase cursor-pointer disabled:opacity-50"
+                          className="drawful-btn-ink inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-mono font-bold uppercase cursor-pointer disabled:opacity-50"
                         >
                           {isBusy ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           ) : rm.replay_url ? (
-                            <Download className="w-3 h-3 text-[#22864b]" />
+                            <Download className="w-3 h-3" />
                           ) : (
-                            <ExternalLink className="w-3 h-3 text-[#22864b]" />
+                            <ExternalLink className="w-3 h-3" />
                           )}
                           {isBusy ? 'Downloading...' : rm.replay_url ? 'Download Demo' : 'Open on Leetify'}
                         </button>
@@ -947,6 +1115,8 @@ export default function DownloadedDemosView({
                 {unanalyzedSteam.map((sm) => {
                   const dlKey = `steam-${sm.id}`
                   const isBusy = downloadingKey === dlKey
+                  const copyUrl = sm.demo_url || sm.steam_launch_url || sm.share_code
+                  const isCopied = copiedKey === dlKey
                   return (
                     <tr key={`dl-sm-${sm.id}`} className="border-t border-[#18181b]/15 text-xs">
                       <td className="px-4 py-3">
@@ -961,17 +1131,25 @@ export default function DownloadedDemosView({
                       <td className="px-3 py-3 font-mono text-[#71717a]">
                         Score after .dem import
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(dlKey, copyUrl)}
+                          className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase cursor-pointer"
+                        >
+                          {isCopied ? <Check className="w-3 h-3 text-[#22864b]" /> : <Copy className="w-3 h-3" />}
+                          {isCopied ? 'Copied!' : 'Copy Link'}
+                        </button>
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => onDownloadSteamMatch && onDownloadSteamMatch(sm)}
-                          className="drawful-btn-paper inline-flex items-center gap-1.5 px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase cursor-pointer disabled:opacity-50"
+                          className="drawful-btn-ink inline-flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-mono font-bold uppercase cursor-pointer disabled:opacity-50"
                         >
                           {isBusy ? (
                             <Loader2 className="w-3 h-3 animate-spin" />
                           ) : (
-                            <Download className="w-3 h-3 text-[#e6007e]" />
+                            <Download className="w-3 h-3" />
                           )}
                           {isBusy ? 'Downloading...' : sm.demo_url ? 'Download Demo' : 'Download in CS2'}
                         </button>
