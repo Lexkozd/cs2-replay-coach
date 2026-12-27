@@ -390,22 +390,33 @@ export default function DemoDownloadCenter({
         external_url: '',
         raw: m,
       }))
+      const serverUrlByMatchId = new Map()
+      for (const sm of steamServerMatches) {
+        if (!sm.demo_url) continue
+        const m = String(sm.demo_url).match(/\/0*(\d+)_\d+\.dem/i)
+        if (m) serverUrlByMatchId.set(m[1], sm.demo_url)
+      }
       const shareCodeItems = steamMatches
         .filter((sm) => sm.status !== 'ANALYZED')
-        .map((sm) => ({
-          key: `steam-${sm.id}`,
-          kind: 'steam',
-          map_name: 'Valve Match',
-          score_display: `ID #${String(sm.match_id_decoded || '').slice(-5) || '—'}`,
-          outcome: '',
-          date: sm.discovered_at,
-          duration_mins: null,
-          subtitle: sm.share_code,
-          downloaded: false,
-          demo_url: sm.demo_url || sm.steam_launch_url || '',
-          external_url: '',
-          raw: sm,
-        }))
+        .map((sm) => {
+          const cleanMid = String(sm.match_id_decoded || '').replace(/^0+/, '')
+          const matchedServerUrl = sm.demo_url || (cleanMid ? serverUrlByMatchId.get(cleanMid) : '') || ''
+          return {
+            key: `steam-${sm.id}`,
+            kind: 'steam',
+            map_name: 'Valve Match',
+            score_display: `ID #${String(sm.match_id_decoded || '').slice(-5) || '—'}`,
+            outcome: '',
+            date: sm.discovered_at,
+            duration_mins: null,
+            subtitle: sm.share_code,
+            downloaded: false,
+            demo_url: matchedServerUrl,
+            steam_launch_url: sm.steam_launch_url || '',
+            external_url: '',
+            raw: { ...sm, demo_url: matchedServerUrl },
+          }
+        })
       return [...serverItems, ...localItems, ...shareCodeItems]
     }
     return []
@@ -581,13 +592,16 @@ export default function DemoDownloadCenter({
       return
     }
 
-    const url = item.demo_url
+    const rawUrl = String(item.demo_url || '').trim()
+    const url = /^https?:\/\//i.test(rawUrl) ? rawUrl : ''
     const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
 
     if (item.kind === 'steam' && !url) {
       if (!canBackend) {
         setShowSteamImporter(true)
-        setTabError('Import your Steam Personal Game Data page above to get the direct Steam server .dem link for this match (no need to open CS2!).')
+        setTabError(
+          'A CSGO share code alone does not contain Valve\'s replay server number (replayXXX.valve.net). Click "1. Open Steam Premier History" above, press Ctrl+S, and click "Load Saved Steam .html" to download the .dem directly to your PC without opening CS2!',
+        )
         return
       }
       setLoadingTab(true)
@@ -613,7 +627,12 @@ export default function DemoDownloadCenter({
         }
       } catch (err) {
         setShowSteamImporter(true)
-        setTabError(err.message || 'Could not resolve share code to a Steam server demo URL.')
+        const msg = String(err?.message || '')
+        if (msg.includes('(404)')) {
+          setTabError('Your local server is running an older session — close the Start-CS2ReplayCoach.bat terminal window and double-click Start-CS2ReplayCoach.bat again, then retry!')
+        } else {
+          setTabError(msg || 'Could not resolve share code to a Steam server demo URL. Load your saved Steam Personal Game Data .html above!')
+        }
       } finally {
         setLoadingTab(false)
       }
@@ -680,7 +699,30 @@ export default function DemoDownloadCenter({
     setTabNotice('')
 
     if (item.kind === 'steam') {
-      if (onDownloadSteamMatch) await onDownloadSteamMatch(item.raw)
+      const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
+      const httpUrl = /^https?:\/\//i.test(String(item.demo_url || '')) ? item.demo_url : ''
+      if (!httpUrl && !canBackend) {
+        setShowSteamImporter(true)
+        setTabError(
+          'A CSGO share code alone does not include Valve\'s replay server number. Click "1. Open Steam Premier History" above → Ctrl+S → "Load Saved Steam .html" to get direct Steam server .dem downloads without opening CS2!',
+        )
+        return
+      }
+      setLoadingTab(true)
+      try {
+        const result = onDownloadSteamMatch ? await onDownloadSteamMatch({ ...item.raw, demo_url: httpUrl }) : null
+        if (result?.error) {
+          setShowSteamImporter(true)
+          setTabError(result.error)
+        } else if (result?.notice) {
+          setTabNotice(result.notice)
+        }
+      } catch (err) {
+        setShowSteamImporter(true)
+        setTabError(err?.message || 'Could not download Steam demo.')
+      } finally {
+        setLoadingTab(false)
+      }
       return
     }
 
@@ -1290,11 +1332,14 @@ export default function DemoDownloadCenter({
                     </>
                   )}
 
-                  {(selectedItem.demo_url || selectedItem.external_url) && (
+                  {(selectedItem.demo_url || selectedItem.steam_launch_url || selectedItem.external_url) && (
                     <button
                       type="button"
                       onClick={() =>
-                        handleCopy(selectedItem.key, selectedItem.demo_url || selectedItem.external_url)
+                        handleCopy(
+                          selectedItem.key,
+                          selectedItem.demo_url || selectedItem.steam_launch_url || selectedItem.external_url,
+                        )
                       }
                       className="drawful-btn-paper px-3 py-1.5 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
                     >

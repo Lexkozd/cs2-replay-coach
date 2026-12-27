@@ -423,20 +423,21 @@ export default function App() {
   }
 
   const handleDownloadSteamMatch = async (sm) => {
-    if (!activeProfile || !sm) return
+    if (!activeProfile || !sm) return { error: 'No active profile selected.' }
     const key = `steam-${sm.id}`
     setError('')
     setDownloadNotice('')
 
+    const httpUrl = /^https?:\/\//i.test(String(sm.demo_url || '')) ? sm.demo_url.trim() : ''
     const canBackendDownload = !isBrowserMode() || Boolean(getCustomBackendUrl())
     if (canBackendDownload) {
       setDownloadingKey(key)
       try {
         let res
-        if (sm.demo_url) {
+        if (httpUrl) {
           res = await api.downloadAndAnalyzeDemo({
             profile_id: activeProfile.id,
-            demo_url: sm.demo_url,
+            demo_url: httpUrl,
             rank_tier: activeProfile.rank_tier,
             steam_match_id: sm.id,
             analyze: true,
@@ -458,34 +459,40 @@ export default function App() {
           a.click()
           a.remove()
         }
-        setDownloadNotice(
-          `Downloaded uncompressed .dem to PC (${res.saved_path || res.filename}) & parsed ${formatMapName(res.match.map_name)} (${res.match.score_team}-${res.match.score_enemy})!`,
-        )
+        const noticeMsg = `Downloaded uncompressed .dem to PC (${res.saved_path || res.filename}) & parsed ${formatMapName(res.match.map_name)} (${res.match.score_team}-${res.match.score_enemy})!`
+        setDownloadNotice(noticeMsg)
         await handleUploaded()
+        return { notice: noticeMsg }
       } catch (err) {
-        setError(err.message || 'Could not download Steam demo directly to PC.')
+        const rawMsg = String(err?.message || '')
+        const friendly = rawMsg.includes('(404)')
+          ? 'Your local backend needs a quick restart! Close the Start-CS2ReplayCoach.bat terminal window and double-click Start-CS2ReplayCoach.bat again.'
+          : rawMsg || 'Could not download Steam demo directly to PC.'
+        setError(friendly)
+        return { error: friendly }
       } finally {
         setDownloadingKey('')
       }
-      return
     }
 
-    if (sm.demo_url) {
+    if (httpUrl) {
       const a = document.createElement('a')
-      a.href = sm.demo_url
+      a.href = httpUrl
       a.target = '_blank'
       a.rel = 'noreferrer'
       a.download = ''
       document.body.appendChild(a)
       a.click()
       a.remove()
-      setDownloadNotice(`Started direct Steam server download for Match #${sm.match_id_decoded || sm.share_code}.`)
-      return
+      const noticeMsg = `Started direct Steam server download for Match #${sm.match_id_decoded || sm.share_code}.`
+      setDownloadNotice(noticeMsg)
+      return { notice: noticeMsg }
     }
 
-    setError(
-      'A CSGO share code alone does not contain Valve\'s replay server number. Click "Import from Steam Servers" in the Valve / Steam tab (or add your Steam Session Cookie in Profile Setup with Start-CS2ReplayCoach.bat) to download the .dem straight to your PC without opening CS2.',
-    )
+    const msg =
+      'A CSGO share code alone does not contain Valve\'s replay server number. Click "Import from Steam Servers" in the Valve / Steam tab (or add your Steam Session Cookie in Profile Setup with Start-CS2ReplayCoach.bat) to download the .dem straight to your PC without opening CS2.'
+    setError(msg)
+    return { error: msg }
   }
 
   const handlePasteDownloadLink = async (rawInput, rankTier) => {
