@@ -1052,13 +1052,17 @@ if FRONTEND_DIST is not None:
     assets_dir = FRONTEND_DIST / "assets"
     if assets_dir.exists():
         app.mount("/assets", StaticFiles(directory=str(assets_dir)), name="assets")
+        app.mount("/cs2-replay-coach/assets", StaticFiles(directory=str(assets_dir)), name="gh_pages_assets")
 
     @app.get("/{full_path:path}")
     def serve_spa(full_path: str):
         if full_path.startswith("api/") or full_path == "api":
             raise HTTPException(status_code=404, detail="API endpoint not found.")
-        if full_path:
-            candidate = (FRONTEND_DIST / full_path).resolve()
+        normalized = full_path
+        if normalized.startswith("cs2-replay-coach/"):
+            normalized = normalized[len("cs2-replay-coach/"):]
+        if normalized:
+            candidate = (FRONTEND_DIST / normalized).resolve()
             try:
                 candidate.relative_to(FRONTEND_DIST)
             except ValueError:
