@@ -11,7 +11,6 @@ import httpx
 
 from backend.external_stats import (
     ExternalStatsError,
-    fetch_leetify_profile,
     fetch_steam_cs2_stats,
 )
 from backend.http_utils import get_system_ssl_context
@@ -344,40 +343,6 @@ def crawl_faceit_public(
         }
 
 
-def crawl_leetify_source(steam_id: str, leetify_api_key: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    t0 = time.perf_counter()
-    url = f"https://leetify.com/app/profile/{steam_id}" if steam_id else "https://leetify.com/"
-    if not steam_id or not (leetify_api_key or "").strip():
-        return None, {
-            "id": "leetify_api",
-            "name": "Leetify Public API",
-            "status": "skipped",
-            "latency_ms": 0,
-            "detail": "Add your free Leetify API key in Profile Setup to include Leetify ratings.",
-            "url": url,
-        }
-    try:
-        data = fetch_leetify_profile(steam_id, leetify_api_key)
-        ranks = (data.get("profile") or {}).get("ranks") or {}
-        return data, {
-            "id": "leetify_api",
-            "name": "Leetify Public API",
-            "status": "ok",
-            "latency_ms": int((time.perf_counter() - t0) * 1000),
-            "detail": f"Premier {ranks.get('premier') or '—'} · {len(data.get('recent_matches') or [])} recent matches",
-            "url": url,
-        }
-    except ExternalStatsError as exc:
-        return None, {
-            "id": "leetify_api",
-            "name": "Leetify Public API",
-            "status": "error",
-            "latency_ms": int((time.perf_counter() - t0) * 1000),
-            "detail": str(exc),
-            "url": url,
-        }
-
-
 def crawl_valve_stats_source(steam_id: str, steam_api_key: str) -> tuple[dict[str, Any] | None, dict[str, Any]]:
     t0 = time.perf_counter()
     if not steam_id or not (steam_api_key or "").strip():
@@ -434,26 +399,18 @@ def crawl_player_online(
         with httpx.Client(timeout=12.0, follow_redirects=True, headers=headers, verify=ctx) as c:
             return crawl_faceit_public(resolved_steam_id, faceit_hint, c)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         f_steam = pool.submit(_run_steam)
         f_faceit = pool.submit(_run_faceit)
-        f_leetify = pool.submit(crawl_leetify_source, resolved_steam_id, leetify_api_key)
         f_valve = pool.submit(crawl_valve_stats_source, resolved_steam_id, steam_api_key)
 
         steam_data, steam_src = f_steam.result()
         faceit_data, faceit_src = f_faceit.result()
-        leetify_data, leetify_src = f_leetify.result()
         valve_data, valve_src = f_valve.result()
-
-    # Fuse identity fields cleanly
-    lp = (leetify_data or {}).get("profile") or {}
-    lr = lp.get("rating") or {}
-    l_ranks = lp.get("ranks") or {}
 
     display_name = (
         (faceit_data or {}).get("nickname")
         or (steam_data or {}).get("persona_name")
-        or lp.get("name")
         or cleaned
     )
     avatar_url = (
@@ -462,7 +419,7 @@ def crawl_player_online(
         or ""
     )
 
-    # Fuse normalized online KPIs across FACEIT -> Leetify -> Valve priority
+    # Fuse normalized online KPIs across FACEIT -> Valve Steam API
     aggregated_kpis: dict[str, float] = {}
     if faceit_data and faceit_data.get("matches", 0) > 0:
         if faceit_data.get("avg_adr", 0) > 0:
@@ -484,18 +441,6 @@ def crawl_player_online(
         aggregated_kpis.setdefault("hs_pct", float(valve_data.get("hs_pct") or 0))
         aggregated_kpis.setdefault("win_rate", float(valve_data.get("win_pct") or 0))
 
-    if isinstance(lp.get("winrate"), (int, float)):
-        wr = float(lp["winrate"])
-        aggregated_kpis.setdefault("win_rate", round(wr * 100 if wr <= 1.0 else wr, 1))
-
-    # Estimate KAST / Trade Discipline when Leetify positioning/aim exist but local .dem doesn't
-    if lr:
-        if isinstance(lr.get("positioning"), (int, float)):
-            # Map Leetify positioning rating (0-100) gently to a KAST/trade signal
-            pos = float(lr["positioning"])
-            aggregated_kpis.setdefault("kast_pct", round(max(55.0, min(86.0, 62.0 + pos * 0.22)), 1))
-            aggregated_kpis.setdefault("untraded_death_pct", round(max(38.0, min(78.0, 74.0 - pos * 0.28)), 1))
-
     cs2_hours = (
         (steam_data or {}).get("cs2_hours")
         or (valve_data or {}).get("time_played_hours")
@@ -508,17 +453,17 @@ def crawl_player_online(
         "avatar_url": avatar_url,
         "country": (faceit_data or {}).get("country") or "",
         "crawled_at": datetime.now(timezone.utc).isoformat(),
-        "sources": [steam_src, faceit_src, leetify_src, valve_src],
+        "sources": [steam_src, faceit_src, valve_src],
         "identity": {
             "steam_level": (steam_data or {}).get("steam_level"),
             "cs2_hours": cs2_hours,
             "vac_banned": bool((steam_data or {}).get("vac_banned")),
             "game_banned": bool((steam_data or {}).get("game_banned")),
-            "faceit_level": (faceit_data or {}).get("skill_level") or l_ranks.get("faceit"),
+            "faceit_level": (faceit_data or {}).get("skill_level"),
             "faceit_elo": (faceit_data or {}).get("faceit_elo"),
             "faceit_nickname": (faceit_data or {}).get("nickname") or "",
             "faceit_region": (faceit_data or {}).get("region") or "",
-            "premier_rating": l_ranks.get("premier"),
+            "premier_rating": None,
             "recent_form": (faceit_data or {}).get("recent_results") or [],
             "current_streak": (faceit_data or {}).get("current_streak") or 0,
             "longest_streak": (faceit_data or {}).get("longest_streak") or 0,
@@ -527,6 +472,5 @@ def crawl_player_online(
         "online_maps": (faceit_data or {}).get("maps") or [],
         "steam": steam_data,
         "faceit": faceit_data,
-        "leetify": leetify_data,
         "valve_stats": valve_data,
     }

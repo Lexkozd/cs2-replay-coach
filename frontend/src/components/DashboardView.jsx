@@ -12,7 +12,6 @@ import {
   ExternalLink,
   FileCode2,
   FolderDown,
-  Globe,
   LayoutGrid,
   Link2,
   List,
@@ -42,6 +41,7 @@ import {
   probeLocalCompanion,
 } from '../api'
 import DemoDownloadCenter from './DemoDownloadCenter'
+import { getStoredSteamServerMatches } from '../utils/steamGcpdParser'
 
 const RESULT_BADGE = {
   WIN: 'drawful-stamp drawful-stamp-green',
@@ -324,7 +324,6 @@ export default function DashboardView({
   profile,
   matches = [],
   steamMatches = [],
-  leetifyMatches = [],
   savedLinks = [],
   careerStats = null,
   rankTiers = [],
@@ -335,13 +334,11 @@ export default function DashboardView({
   onMonitorRefresh,
   onBatchCrawlComplete,
   onProfileUpdated,
-  onLeetifyFetched,
   onSteamMatchesChanged,
   onUploaded,
   onMatchUpdated,
   onDeleteMatch,
   onDownloadSteamMatch,
-  onDownloadLeetifyMatch,
   onPasteDownloadLink,
   onRemoveSavedLink,
   onGoToSetup,
@@ -391,7 +388,12 @@ export default function DashboardView({
     setBatchErr('')
     setBatchSummary('')
     try {
-      const extraUrls = savedLinks.map((x) => x.url).filter(Boolean)
+      const serverUrls = getStoredSteamServerMatches(profile.id)
+        .map((x) => x.demo_url)
+        .filter(Boolean)
+      const extraUrls = Array.from(
+        new Set([...serverUrls, ...savedLinks.map((x) => x.url).filter(Boolean)]),
+      )
       const res = await api.crawlAndScanDemos({
         profile_id: profile.id,
         max_demos: 5,
@@ -600,7 +602,7 @@ export default function DashboardView({
 
   const favCount = matches.filter((m) => m.is_favorite).length
   const unanalyzedSteam = steamMatches.filter((sm) => sm.status !== 'ANALYZED')
-  const pendingCount = unanalyzedSteam.length + leetifyMatches.length + savedLinks.length
+  const pendingCount = unanalyzedSteam.length + savedLinks.length
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">
@@ -641,17 +643,14 @@ export default function DashboardView({
         </button>
       </section>
 
-      {/* CS Demo Manager-Style Split Download Center (Valve / FACEIT / Leetify / Pending) */}
+      {/* CS Demo Manager-Style Split Download Center (Valve / Steam, FACEIT, Pending) */}
       <DemoDownloadCenter
         profile={profile}
         matches={matches}
         steamMatches={steamMatches}
-        leetifyMatches={leetifyMatches}
         onProfileUpdated={onProfileUpdated}
-        onLeetifyFetched={onLeetifyFetched}
         onUploaded={onUploaded}
         onDownloadSteamMatch={onDownloadSteamMatch}
-        onDownloadLeetifyMatch={onDownloadLeetifyMatch}
         onSteamMatchesChanged={onSteamMatchesChanged}
       />
 
@@ -818,7 +817,7 @@ export default function DashboardView({
               Online Multi-Demo Crawler &amp; Live Post-Match Alerts
             </h2>
             <p className="text-xs font-mono text-[#52525b] mt-0.5">
-              Batch-scan multiple online demos (Leetify, Steam &amp; pasted links) and get an instant clickable notification right after your live match finishes.
+              Batch-scan Valve Steam server demo URLs &amp; pasted links, and get an instant clickable notification right after your live match finishes.
             </p>
           </div>
 
@@ -1376,7 +1375,7 @@ export default function DashboardView({
               Synced Matches &amp; Saved Download Links ({pendingCount})
             </h3>
             <p className="text-xs font-mono text-[#52525b] mt-0.5">
-              Copy download links or download matches from Steam &amp; Leetify directly.
+              Copy download links or download matches directly from Valve Steam servers.
             </p>
           </div>
           <button
@@ -1390,7 +1389,7 @@ export default function DashboardView({
 
         {pendingCount === 0 ? (
           <div className="py-7 text-center text-xs font-mono text-[#52525b]">
-            No pending downloads yet. Paste a download link above or configure Steam / Leetify in Profile Setup.
+            No pending downloads yet. Import Steam Server matches above, paste a replay.valve.net link, or configure Steam Sync in Profile Setup.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1446,65 +1445,6 @@ export default function DashboardView({
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
-                      </td>
-                    </tr>
-                  )
-                })}
-
-                {leetifyMatches.map((rm, idx) => {
-                  const dlKey = `leetify-${rm.id || idx}`
-                  const isBusy = downloadingKey === dlKey
-                  const copyUrl = rm.replay_url || rm.match_url || ''
-                  const isCopied = copiedKey === dlKey
-                  return (
-                    <tr key={dlKey} className="border-t border-[#18181b]/15 text-xs">
-                      <td className="px-4 py-3">
-                        <span className="drawful-stamp drawful-stamp-green text-[9px]">Leetify</span>
-                      </td>
-                      <td className="px-3 py-3 font-display text-sm text-[#18181b]">
-                        <span className="inline-flex items-center gap-1.5">
-                          <Globe className="w-3.5 h-3.5 text-[#22864b]" />
-                          {formatMapName(rm.map_name || rm.map || 'CS2 Match')}
-                        </span>
-                      </td>
-                      <td className="px-3 py-3">
-                        {rm.score_display || rm.outcome ? (
-                          <span className={`text-[9.5px] ${RESULT_BADGE[rm.outcome] || RESULT_BADGE.TIE}`}>
-                            {rm.outcome} {rm.score_display}
-                          </span>
-                        ) : (
-                          <span className="font-mono text-[#71717a]">—</span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 font-mono font-bold text-[#18181b]">
-                        {rm.kda_display || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap space-x-1.5">
-                        {copyUrl && (
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(dlKey, copyUrl)}
-                            className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1.5 text-[10px] font-mono font-bold uppercase cursor-pointer"
-                          >
-                            {isCopied ? <Check className="w-3 h-3 text-[#22864b]" /> : <Copy className="w-3 h-3" />}
-                            {isCopied ? 'Copied!' : 'Copy Link'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => onDownloadLeetifyMatch && onDownloadLeetifyMatch(rm, dlKey)}
-                          className="drawful-btn-ink inline-flex items-center gap-1 px-3 py-1.5 text-[10px] font-mono font-bold uppercase cursor-pointer disabled:opacity-50"
-                        >
-                          {isBusy ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : rm.replay_url ? (
-                            <Download className="w-3 h-3" />
-                          ) : (
-                            <ExternalLink className="w-3 h-3" />
-                          )}
-                          {isBusy ? 'Downloading...' : rm.replay_url ? 'Download' : 'Open Leetify'}
-                        </button>
                       </td>
                     </tr>
                   )

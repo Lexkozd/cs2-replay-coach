@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from backend.coaching import build_match_insights
 from backend.database import SessionLocal
-from backend.external_stats import ExternalStatsError, fetch_leetify_profile
 from backend.http_utils import get_system_ssl_context
 from backend.models import Match, PlayerProfile, SteamMatch
 from backend.parser import DemoParseError, parse_replay_file
@@ -89,7 +88,7 @@ def crawl_and_scan_online_demos(
     rank_tier: str = "",
 ) -> dict[str, Any]:
     """
-    Crawl available online demos for `profile` (Leetify recent replay_urls, Steam share code URLs,
+    Crawl available online demos for `profile` (Valve Steam server replay.valve.net URLs, Steam share code URLs,
     plus any extra pasted URLs), download & parse up to `max_demos` unimported ones, and return results.
     """
     target_tier = (rank_tier or "").strip() or profile.rank_tier
@@ -97,34 +96,14 @@ def crawl_and_scan_online_demos(
     seen_urls: set[str] = set()
     crawl_notes: list[str] = []
 
-    # 1. Extra pasted URLs
+    # 1. Extra pasted Steam / Valve replay server URLs (http://replay*.valve.net/730/*.dem.bz2)
     for u in extra_urls or []:
         cleaned = (u or "").strip()
         if cleaned.startswith(("http://", "https://")) and cleaned not in seen_urls:
             seen_urls.add(cleaned)
-            candidates.append({"url": cleaned, "source": "pasted_url", "label": Path(cleaned.split("?")[0]).name})
+            candidates.append({"url": cleaned, "source": "steam_server", "label": Path(cleaned.split("?")[0]).name})
 
-    # 2. Leetify recent matches with replay_url
-    if profile.steam_id and profile.leetify_api_key:
-        try:
-            ldata = fetch_leetify_profile(profile.steam_id, profile.leetify_api_key)
-            for rm in ldata.get("recent_matches") or []:
-                rurl = (rm.get("replay_url") or "").strip()
-                if rurl.startswith(("http://", "https://")) and rurl not in seen_urls:
-                    seen_urls.add(rurl)
-                    candidates.append(
-                        {
-                            "url": rurl,
-                            "source": "leetify_crawler",
-                            "label": f"{rm.get('map_name', 'match')} ({rm.get('score_display', '')})".strip(),
-                            "match_id": rm.get("id") or "",
-                        }
-                    )
-            crawl_notes.append(f"Leetify scanned: {len(ldata.get('recent_matches') or [])} recent matches checked.")
-        except ExternalStatsError as exc:
-            crawl_notes.append(f"Leetify skipped: {exc}")
-
-    # 3. Steam Match Auth forward walk + any SteamMatch records with demo_url
+    # 2. Steam Match Auth forward walk + any SteamMatch records with Valve replay server demo_url
     if profile.steam_id and profile.steam_auth_code and profile.last_share_code and profile.steam_api_key:
         try:
             discovered = sync_steam_matches(
@@ -346,7 +325,7 @@ class LiveMatchMonitor:
 
         new_matches: list[dict[str, Any]] = []
 
-        # 1. Check online demos (Leetify replay_urls + Steam Match Auth)
+        # 1. Check online demos (Steam replay.valve.net URLs + Steam Match Auth)
         crawl_res = crawl_and_scan_online_demos(
             db,
             profile,

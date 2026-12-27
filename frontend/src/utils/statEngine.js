@@ -34,7 +34,7 @@ function gradeFromScore(score) {
 /**
  * Hybrid CS2 Stat Engine:
  * Fuses local parsed .dem replays WITH live online crawled player intelligence
- * (FACEIT public CS2 stats, Steam Community HTML crawler, Leetify API, Valve CS2 API).
+ * (FACEIT public CS2 stats, Steam Community HTML crawler, Valve CS2 API).
  * Works with local demos only, online crawl only, or both blended together!
  */
 export function computeCareerStatEngine(

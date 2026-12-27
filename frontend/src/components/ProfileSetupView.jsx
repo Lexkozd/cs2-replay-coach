@@ -50,7 +50,6 @@ export default function ProfileSetupView({
   const [steamAuthCode, setSteamAuthCode] = useState('')
   const [lastShareCode, setLastShareCode] = useState('')
   const [steamApiKey, setSteamApiKey] = useState('')
-  const [leetifyApiKey, setLeetifyApiKey] = useState('')
   const [faceitApiKey, setFaceitApiKey] = useState('')
   const [companionUrl, setCompanionUrl] = useState(getCustomBackendUrl())
 
@@ -76,7 +75,6 @@ export default function ProfileSetupView({
       setSteamAuthCode('')
       setLastShareCode('')
       setSteamApiKey('')
-      setLeetifyApiKey('')
       setFaceitApiKey('')
     } else {
       setDisplayName(activeProfile.display_name || '')
@@ -85,7 +83,6 @@ export default function ProfileSetupView({
       setSteamAuthCode(activeProfile.steam_auth_code || '')
       setLastShareCode(activeProfile.last_share_code || '')
       setSteamApiKey(activeProfile.steam_api_key || '')
-      setLeetifyApiKey(activeProfile.leetify_api_key || '')
       setFaceitApiKey(activeProfile.faceit_api_key || '')
     }
   }, [activeProfile, creatingNew, rankTiers])
@@ -110,7 +107,6 @@ export default function ProfileSetupView({
         steam_auth_code: steamAuthCode.trim(),
         last_share_code: cleanedShare,
         steam_api_key: steamApiKey.trim(),
-        leetify_api_key: leetifyApiKey.trim(),
         faceit_api_key: faceitApiKey.trim(),
       }
       if (creatingNew || !activeProfile) {
@@ -217,7 +213,7 @@ export default function ProfileSetupView({
               Profile Setup <span className="text-[#e6007e]">&amp; Sync</span>
             </h2>
             <p className="text-xs font-mono text-[#52525b] max-w-xl leading-relaxed">
-              Set up your CS2 identity, link Steam Match History, and connect your free Leetify API key. Then head to the Dashboard to download, label, and open demos in 2D Replay.
+              Set up your CS2 identity, link Steam Match History to download demos directly from Steam servers, and optionally connect FACEIT. Then head to the Dashboard to download, label, and open demos in 2D Replay.
             </p>
           </div>
         </div>
@@ -482,21 +478,21 @@ export default function ProfileSetupView({
           )}
         </section>
 
-        {/* Step 3: Leetify + Local Watcher */}
+        {/* Step 3: FACEIT + Local Watcher */}
         <div className="space-y-4">
           <section className="drawful-card-green p-5 space-y-3.5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h3 className="font-display text-lg text-[#18181b] flex items-center gap-2">
                   <Globe className="w-4 h-4 text-[#22864b]" />
-                  3. Leetify Live Integration <span className="text-xs font-mono text-[#71717a]">(optional)</span>
+                  3. FACEIT Match Downloads <span className="text-xs font-mono text-[#71717a]">(optional)</span>
                 </h3>
                 <p className="text-[11px] font-mono text-[#52525b] mt-0.5">
-                  Connect your free Leetify key to pull live Premier/FACEIT ratings &amp; recent match scores alongside our own Stat Engine.
+                  Connect a free FACEIT Data API key to list &amp; download your FACEIT CS2 matches with 10-player scoreboards right on the website.
                 </p>
               </div>
               <a
-                href="https://leetify.com/app/developer"
+                href="https://developers.faceit.com/"
                 target="_blank"
                 rel="noreferrer"
                 className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold"
@@ -507,39 +503,16 @@ export default function ProfileSetupView({
 
             <label className="block">
               <span className="text-[10px] font-mono font-bold uppercase text-[#18181b]">
-                Leetify Public API Key
+                FACEIT Data API v4 Key
               </span>
-              <input
-                type="password"
-                value={leetifyApiKey}
-                onChange={(e) => setLeetifyApiKey(e.target.value)}
-                placeholder="Paste Leetify developer API key"
-                className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
-              />
-            </label>
-
-            <div className="pt-2 border-t border-dashed border-[#18181b]/20 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-mono font-bold uppercase text-[#18181b]">
-                  FACEIT Data API Key <span className="font-normal text-[#52525b]">(optional — works on website!)</span>
-                </span>
-                <a
-                  href="https://developers.faceit.com/"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="drawful-btn-paper inline-flex items-center gap-1 px-2 py-0.5 text-[9.5px] font-mono font-bold"
-                >
-                  Get FACEIT Key <ExternalLink className="w-2.5 h-2.5" />
-                </a>
-              </div>
               <input
                 type="password"
                 value={faceitApiKey}
                 onChange={(e) => setFaceitApiKey(e.target.value)}
                 placeholder="Paste free FACEIT Data API v4 key"
-                className="drawful-input w-full px-3 py-2 text-xs font-mono"
+                className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
               />
-            </div>
+            </label>
           </section>
 
           <section className="drawful-card p-5 flex items-center justify-between gap-4">

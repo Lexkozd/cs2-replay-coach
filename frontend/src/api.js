@@ -629,12 +629,12 @@ export const api = {
       }
     }
 
-    // In-browser fallback crawler: runs CORS-friendly Leetify crawl directly & reports clear status for HTML crawlers
+    // In-browser fallback crawler (Steam HTML & FACEIT v1 require local companion due to CORS)
     const sidMatch = cleaned.match(/\b(7656\d{13})\b/)
     const resolvedSteamId = sidMatch ? sidMatch[1] : ''
     const companionMsg =
       backendOutdatedHint ||
-      'Requires local crawler (Start-CS2ReplayCoach.bat) — browsers block cross-origin HTML/FACEIT crawling.'
+      'Requires local crawler (Start-CS2ReplayCoach.bat) — browsers block cross-origin Steam HTML & FACEIT public requests.'
     const sources = [
       {
         id: 'steam_web',
@@ -652,80 +652,22 @@ export const api = {
         detail: companionMsg,
         url: '',
       },
-    ]
-
-    let leetifyData = null
-    if (resolvedSteamId && leetify_api_key?.trim()) {
-      const t0 = performance.now()
-      try {
-        leetifyData = await api.fetchLeetifyStats({
-          steam_id: resolvedSteamId,
-          api_key: leetify_api_key,
-        })
-        const ranks = leetifyData?.profile?.ranks || {}
-        sources.push({
-          id: 'leetify_api',
-          name: 'Leetify Public API',
-          status: 'ok',
-          latency_ms: Math.round(performance.now() - t0),
-          detail: `Premier ${ranks.premier || '—'} · ${(leetifyData.recent_matches || []).length} recent matches`,
-          url: `https://leetify.com/app/profile/${resolvedSteamId}`,
-        })
-      } catch (err) {
-        sources.push({
-          id: 'leetify_api',
-          name: 'Leetify Public API',
-          status: 'error',
-          latency_ms: Math.round(performance.now() - t0),
-          detail: err.message || 'Leetify request failed.',
-          url: `https://leetify.com/app/profile/${resolvedSteamId}`,
-        })
-      }
-    } else {
-      sources.push({
-        id: 'leetify_api',
-        name: 'Leetify Public API',
-        status: 'skipped',
+      {
+        id: 'valve_cs2_api',
+        name: 'Valve CS2 Lifetime API',
+        status: steam_api_key?.trim() ? 'needs_companion' : 'skipped',
         latency_ms: 0,
-        detail: 'Add your free Leetify API key in Profile Setup to crawl Leetify directly in-browser.',
-        url: resolvedSteamId ? `https://leetify.com/app/profile/${resolvedSteamId}` : 'https://leetify.com/',
-      })
-    }
-
-    sources.push({
-      id: 'valve_cs2_api',
-      name: 'Valve CS2 Lifetime API',
-      status: steam_api_key?.trim() ? 'needs_companion' : 'skipped',
-      latency_ms: 0,
-      detail: steam_api_key?.trim()
-        ? companionMsg
-        : 'Add a Steam Web API key in Profile Setup.',
-      url: '',
-    })
-
-    const lp = leetifyData?.profile || {}
-    const lr = lp.rating || {}
-    const lRanks = lp.ranks || {}
-    const aggregatedKpis = {}
-    if (typeof lp.winrate === 'number') {
-      aggregatedKpis.win_rate = Math.round((lp.winrate <= 1 ? lp.winrate * 100 : lp.winrate) * 10) / 10
-    }
-    if (typeof lr.positioning === 'number') {
-      aggregatedKpis.kast_pct = Math.round(Math.max(55, Math.min(86, 62 + lr.positioning * 0.22)) * 10) / 10
-      aggregatedKpis.untraded_death_pct = Math.round(Math.max(38, Math.min(78, 74 - lr.positioning * 0.28)) * 10) / 10
-    }
-    if (typeof lr.aim === 'number') {
-      aggregatedKpis.adr = Math.round(Math.max(55, Math.min(115, 58 + lr.aim * 0.48)) * 10) / 10
-      aggregatedKpis.hs_pct = Math.round(Math.max(28, Math.min(68, 30 + lr.aim * 0.34)) * 10) / 10
-    }
-    if (typeof lr.utility === 'number') {
-      aggregatedKpis.utility_damage_per_round = Math.round(Math.max(2, Math.min(16, 2.5 + lr.utility * 0.11)) * 10) / 10
-    }
+        detail: steam_api_key?.trim()
+          ? companionMsg
+          : 'Add a Steam Web API key in Profile Setup.',
+        url: '',
+      },
+    ]
 
     return {
       query: cleaned,
       resolved_steam_id: resolvedSteamId,
-      display_name: lp.name || cleaned,
+      display_name: cleaned,
       avatar_url: '',
       country: '',
       crawled_at: new Date().toISOString(),
@@ -735,20 +677,19 @@ export const api = {
         cs2_hours: null,
         vac_banned: false,
         game_banned: false,
-        faceit_level: lRanks.faceit ?? null,
+        faceit_level: null,
         faceit_elo: null,
         faceit_nickname: '',
         faceit_region: '',
-        premier_rating: lRanks.premier ?? null,
+        premier_rating: null,
         recent_form: [],
         current_streak: 0,
         longest_streak: 0,
       },
-      aggregated_kpis: aggregatedKpis,
+      aggregated_kpis: {},
       online_maps: [],
       steam: null,
       faceit: null,
-      leetify: leetifyData,
       valve_stats: null,
       browser_limited: true,
     }

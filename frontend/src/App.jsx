@@ -70,7 +70,6 @@ export default function App() {
   const [activeProfileId, setActiveProfileId] = useState(null)
   const [matches, setMatches] = useState([])
   const [steamMatches, setSteamMatches] = useState([])
-  const [leetifyData, setLeetifyData] = useState(null)
   const [onlineIntel, setOnlineIntel] = useState(null)
   const [savedLinks, setSavedLinks] = useState([])
 
@@ -87,10 +86,6 @@ export default function App() {
   const [livePolling, setLivePolling] = useState(false)
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) || null
-  const leetifyMatches = useMemo(
-    () => (Array.isArray(leetifyData?.recent_matches) ? leetifyData.recent_matches : []),
-    [leetifyData],
-  )
 
   const careerStats = useMemo(
     () => computeCareerStatEngine(matches, benchmarks, compareTier, onlineIntel),
@@ -111,7 +106,6 @@ export default function App() {
   const loadSyncedGames = useCallback(async (profile) => {
     if (!profile) {
       setSteamMatches([])
-      setLeetifyData(null)
       setOnlineIntel(null)
       setSavedLinks([])
       return
@@ -136,7 +130,6 @@ export default function App() {
       api.crawlPlayerOnline({
         query: profile.steam_id,
         steam_api_key: profile.steam_api_key || '',
-        leetify_api_key: profile.leetify_api_key || '',
       })
         .then((intel) => {
           setOnlineIntel(intel)
@@ -145,18 +138,8 @@ export default function App() {
           } catch {
             // ignore
           }
-          if (intel?.leetify) setLeetifyData(intel.leetify)
         })
         .catch(() => {})
-    } else if (profile.leetify_api_key && profile.steam_id) {
-      api.fetchLeetifyStats({
-        steam_id: profile.steam_id,
-        api_key: profile.leetify_api_key,
-      })
-        .then((data) => setLeetifyData(data))
-        .catch(() => setLeetifyData(null))
-    } else {
-      setLeetifyData(null)
     }
   }, [])
 
@@ -178,7 +161,6 @@ export default function App() {
     if (!profile) {
       setMatches([])
       setSteamMatches([])
-      setLeetifyData(null)
       setSavedLinks([])
       await loadAnalyticsForTier(null, '10k-15k (Blue)')
       return
@@ -296,26 +278,6 @@ export default function App() {
               setMatches(Array.isArray(matchList) ? matchList : [])
             }
           }
-        } else if (activeProfile.leetify_api_key && activeProfile.steam_id) {
-          // Browser-only mode: poll Leetify for newly finished match
-          const prevFirstId = leetifyData?.recent_matches?.[0]?.id
-          const latest = await api.fetchLeetifyStats({
-            steam_id: activeProfile.steam_id,
-            api_key: activeProfile.leetify_api_key,
-          })
-          if (cancelled) return
-          const newFirst = latest?.recent_matches?.[0]
-          setLeetifyData(latest)
-          if (prevFirstId && newFirst && newFirst.id && newFirst.id !== prevFirstId) {
-            fireBrowserNotification({
-              map_name: newFirst.map_name,
-              result: newFirst.outcome || 'MATCH',
-              score: newFirst.score_display || '',
-              kda: newFirst.kda_display || '',
-              adr: 0,
-              review_url: newFirst.replay_url || newFirst.match_url || '',
-            })
-          }
         }
       } catch {
         // keep polling quietly
@@ -326,7 +288,7 @@ export default function App() {
       cancelled = true
       clearInterval(timer)
     }
-  }, [livePolling, activeProfile, demoId, leetifyData, fireBrowserNotification])
+  }, [livePolling, activeProfile, demoId, fireBrowserNotification])
 
   const handleToggleLivePolling = async () => {
     const next = !livePolling
@@ -506,57 +468,6 @@ export default function App() {
       )
     } else {
       setError('No Steam launch URL or direct demo URL found for this share code.')
-    }
-  }
-
-  const handleDownloadLeetifyMatch = async (rm, dlKey) => {
-    if (!activeProfile || !rm) return
-    setError('')
-    setDownloadNotice('')
-
-    const canBackendDownload = !isBrowserMode() || Boolean(getCustomBackendUrl())
-    if (rm.replay_url && canBackendDownload) {
-      setDownloadingKey(dlKey)
-      try {
-        const res = await api.downloadAndAnalyzeDemo({
-          profile_id: activeProfile.id,
-          demo_url: rm.replay_url,
-          rank_tier: activeProfile.rank_tier,
-        })
-        setDownloadNotice(
-          `Downloaded & analyzed ${formatMapName(res.match.map_name)} (${res.match.score_team}-${res.match.score_enemy})!`,
-        )
-        await handleUploaded()
-      } catch (err) {
-        setError(err.message || 'Could not download Leetify replay.')
-      } finally {
-        setDownloadingKey('')
-      }
-      return
-    }
-
-    if (rm.replay_url) {
-      const a = document.createElement('a')
-      a.href = rm.replay_url
-      a.target = '_blank'
-      a.rel = 'noreferrer'
-      a.download = ''
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      setDownloadNotice(
-        `Started download for ${formatMapName(rm.map_name)} ${rm.score_display ? `(${rm.score_display})` : ''}. Drop the extracted .dem onto the Dashboard to parse it.`,
-      )
-      return
-    }
-
-    if (rm.match_url) {
-      window.open(rm.match_url, '_blank', 'noopener,noreferrer')
-      setDownloadNotice(
-        `Opened ${formatMapName(rm.map_name)} ${rm.score_display ? `(${rm.score_display})` : ''} on Leetify.`,
-      )
-    } else {
-      setError('Leetify did not include a replay URL or match page link for this game.')
     }
   }
 
@@ -743,7 +654,6 @@ export default function App() {
             profile={activeProfile}
             matches={matches}
             steamMatches={steamMatches}
-            leetifyMatches={leetifyMatches}
             savedLinks={savedLinks}
             careerStats={careerStats}
             rankTiers={rankTiers}
@@ -756,13 +666,11 @@ export default function App() {
             onProfileUpdated={(updated) => {
               setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
             }}
-            onLeetifyFetched={setLeetifyData}
             onSteamMatchesChanged={setSteamMatches}
             onUploaded={handleUploaded}
             onMatchUpdated={handleMatchUpdated}
             onDeleteMatch={handleDeleteMatch}
             onDownloadSteamMatch={handleDownloadSteamMatch}
-            onDownloadLeetifyMatch={handleDownloadLeetifyMatch}
             onPasteDownloadLink={handlePasteDownloadLink}
             onRemoveSavedLink={handleRemoveSavedLink}
             onGoToSetup={() => setActiveTab('setup')}
@@ -780,14 +688,7 @@ export default function App() {
             careerStats={careerStats}
             trends={trends}
             onlineIntel={onlineIntel}
-            leetifyData={leetifyData}
-            downloadingKey={downloadingKey}
-            onProfileUpdated={(updated) => {
-              setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
-            }}
             onOnlineIntelUpdated={handleOnlineIntelUpdated}
-            onLeetifyFetched={setLeetifyData}
-            onDownloadLeetifyMatch={handleDownloadLeetifyMatch}
             onGoToDashboard={() => setActiveTab('dashboard')}
           />
         )}

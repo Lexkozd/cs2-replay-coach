@@ -2,14 +2,9 @@ import { useEffect, useState } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
-  Check,
-  CheckCircle2,
-  Copy,
   Cpu,
-  Download,
   ExternalLink,
   Gauge,
-  Globe,
   Loader2,
   PlugZap,
   Radar as RadarIcon,
@@ -20,7 +15,6 @@ import {
 } from 'lucide-react'
 import {
   api,
-  copyTextToClipboard,
   formatMapName,
   formatOrdinal,
   getCustomBackendUrl,
@@ -60,23 +54,6 @@ const SOURCE_BADGE = {
   error: 'drawful-stamp drawful-stamp-coral',
 }
 
-function LeetifyRatingBar({ label, value, max = 100 }) {
-  const num = Number(value)
-  if (!Number.isFinite(num)) return null
-  const pct = Math.max(4, Math.min(100, (num / max) * 100))
-  return (
-    <div className="space-y-1">
-      <div className="flex justify-between text-[11px] font-mono">
-        <span className="text-[#3f3f46] font-bold">{label}</span>
-        <span className="text-[#e6007e] font-bold">{num.toFixed(1)}</span>
-      </div>
-      <div className="h-2.5 w-full rounded-[2px] border border-[#18181b] bg-[#ede9de] overflow-hidden">
-        <div className="h-full bg-[#22864b]" style={{ width: `${pct}%` }} />
-      </div>
-    </div>
-  )
-}
-
 export default function ProfileHubView({
   profile,
   rankTiers = [],
@@ -86,40 +63,18 @@ export default function ProfileHubView({
   careerStats,
   trends,
   onlineIntel = null,
-  leetifyData,
-  downloadingKey = '',
-  onProfileUpdated,
   onOnlineIntelUpdated,
-  onLeetifyFetched,
-  onDownloadLeetifyMatch,
   onGoToDashboard,
 }) {
-  const [subTab, setSubTab] = useState('engine') // engine | benchmarks | leetify
+  const [subTab, setSubTab] = useState('engine') // engine | benchmarks
   const [crawlQuery, setCrawlQuery] = useState(profile?.steam_id || profile?.display_name || '')
   const [crawling, setCrawling] = useState(false)
   const [crawlError, setCrawlError] = useState('')
   const [probingCompanion, setProbingCompanion] = useState(false)
 
-  const [steamId, setSteamId] = useState(profile?.steam_id || '')
-  const [leetifyKey, setLeetifyKey] = useState(profile?.leetify_api_key || '')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
-  const [copiedKey, setCopiedKey] = useState('')
-
   useEffect(() => {
-    setSteamId(profile?.steam_id || '')
-    setLeetifyKey(profile?.leetify_api_key || '')
     setCrawlQuery(profile?.steam_id || profile?.display_name || '')
   }, [profile])
-
-  const handleCopy = async (key, text) => {
-    const ok = await copyTextToClipboard(text)
-    if (ok) {
-      setCopiedKey(key)
-      setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1800)
-    }
-  }
 
   const runOnlineCrawl = async (targetQuery) => {
     const q = String(targetQuery ?? crawlQuery).trim()
@@ -133,10 +88,8 @@ export default function ProfileHubView({
       const result = await api.crawlPlayerOnline({
         query: q,
         steam_api_key: profile?.steam_api_key || '',
-        leetify_api_key: profile?.leetify_api_key || '',
       })
       if (onOnlineIntelUpdated) onOnlineIntelUpdated(result)
-      if (result.leetify && onLeetifyFetched) onLeetifyFetched(result.leetify)
     } catch (err) {
       setCrawlError(err.message || 'Online player crawl failed.')
     } finally {
@@ -156,33 +109,7 @@ export default function ProfileHubView({
     }
   }
 
-  const handleFetchLeetify = async () => {
-    setBusy(true)
-    setError('')
-    setNotice('')
-    try {
-      const updated = await api.updateProfile(profile.id, {
-        steam_id: steamId,
-        leetify_api_key: leetifyKey,
-      })
-      onProfileUpdated(updated)
-      const data = await api.fetchLeetifyStats({ steam_id: steamId, api_key: leetifyKey })
-      onLeetifyFetched(data)
-      setNotice('Loaded live Leetify stats!')
-    } catch (err) {
-      setError(err.message || 'Failed to fetch Leetify stats.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const careerByKey = Object.fromEntries((careerStats?.radarStats || []).map((r) => [r.stat_key, r]))
-  const lp = leetifyData?.profile || onlineIntel?.leetify?.profile || {}
-  const lr = lp.rating || {}
-  const lRanks = lp.ranks || {}
-  const leetifyUrl = steamId.trim()
-    ? `https://leetify.com/app/profile/${encodeURIComponent(steamId.trim())}`
-    : 'https://leetify.com/'
   const needsLocalCrawler = isBrowserMode() && !getCustomBackendUrl()
   const ident = onlineIntel?.identity || {}
 
@@ -200,7 +127,7 @@ export default function ProfileHubView({
             </span>
           </div>
           <p className="text-xs font-mono text-[#52525b] mt-1">
-            Online-crawled CS2 Stat Engine (Steam + FACEIT + Leetify + Local Demos) &amp; Premier Benchmarks.
+            Online-crawled CS2 Stat Engine (Steam + FACEIT + Valve CS2 API + Local Demos) &amp; Premier Benchmarks.
           </p>
         </div>
 
@@ -221,7 +148,6 @@ export default function ProfileHubView({
           {[
             { key: 'engine', label: 'My Stat Engine', icon: Cpu },
             { key: 'benchmarks', label: 'Benchmarks', icon: Gauge },
-            { key: 'leetify', label: 'Leetify', icon: Globe },
           ].map(({ key, label, icon: Icon }) => {
             const active = subTab === key
             return (
@@ -255,7 +181,7 @@ export default function ProfileHubView({
                   Online CS2 Player Crawler
                 </h3>
                 <p className="text-xs font-mono text-[#52525b] mt-0.5">
-                  Crawls public Steam Community HTML, FACEIT CS2 stats &amp; map pools, Leetify API, and Valve CS2 stats — enter your own SteamID64 or scout any player!
+                  Crawls public Steam Community HTML, FACEIT CS2 stats &amp; map pools, and Valve CS2 stats — enter your own SteamID64 or scout any player!
                 </p>
               </div>
               {needsLocalCrawler && (
@@ -437,7 +363,7 @@ export default function ProfileHubView({
                 Ready to Compute Your CS2 Stat Profile
               </h3>
               <p className="text-xs font-mono text-[#52525b] max-w-lg mx-auto">
-                Click <strong>Crawl Online Stats</strong> above to pull FACEIT, Steam, and Leetify stats immediately — or import <code className="text-[#e6007e] font-bold">.dem</code> replays on the Dashboard to blend tick-level stats!
+                Click <strong>Crawl Online Stats</strong> above to pull FACEIT, Steam, and Valve CS2 stats immediately — or import <code className="text-[#e6007e] font-bold">.dem</code> replays on the Dashboard to blend tick-level stats!
               </p>
               <button
                 type="button"
@@ -716,185 +642,6 @@ export default function ProfileHubView({
               </tbody>
             </table>
           </div>
-        </section>
-      )}
-
-      {/* SUB-TAB 3: LEETIFY LIVE STATS */}
-      {subTab === 'leetify' && (
-        <section className="drawful-card p-5 space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h3 className="font-display text-xl text-[#18181b] flex items-center gap-2">
-                <Globe className="w-5 h-5 text-[#22864b]" />
-                Leetify Live CS2 Stats
-              </h3>
-              <p className="text-xs font-mono text-[#52525b] mt-0.5">
-                Official Leetify Public CS API (<code className="text-[#e6007e] font-bold">api-public.cs-prod.leetify.com</code>).
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2 text-[10px] font-mono font-bold">
-              <a
-                href="https://leetify.com/app/developer"
-                target="_blank"
-                rel="noreferrer"
-                className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
-              >
-                Get Free API Key <ExternalLink className="w-3 h-3" />
-              </a>
-              <a
-                href={leetifyUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="drawful-btn-paper inline-flex items-center gap-1 px-2.5 py-1"
-              >
-                Open Leetify <ExternalLink className="w-3 h-3" />
-              </a>
-            </div>
-          </div>
-
-          {error && (
-            <div className="flex items-start gap-2 rounded-lg border-2 border-[#b43c2c] bg-[#fff0ed] p-3 text-xs font-mono text-[#8f2418]">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#b43c2c]" />
-              <span>{error}</span>
-            </div>
-          )}
-          {notice && (
-            <div className="flex items-start gap-2 rounded-lg border-2 border-[#22864b] bg-[#f4fbf6] p-3 text-xs font-mono text-[#1f7a44]">
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#22864b]" />
-              <span>{notice}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
-            <label className="block">
-              <span className="text-[10.5px] font-mono font-bold uppercase text-[#18181b]">SteamID64</span>
-              <input
-                type="text"
-                value={steamId}
-                onChange={(e) => setSteamId(e.target.value)}
-                placeholder="76561198000000000"
-                className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[10.5px] font-mono font-bold uppercase text-[#18181b]">Leetify API Key</span>
-              <input
-                type="password"
-                value={leetifyKey}
-                onChange={(e) => setLeetifyKey(e.target.value)}
-                placeholder="Paste Leetify developer key"
-                className="drawful-input mt-1 w-full px-3 py-2 text-xs font-mono"
-              />
-            </label>
-            <button
-              type="button"
-              onClick={handleFetchLeetify}
-              disabled={busy}
-              className="drawful-btn-ink px-4 py-2 font-mono text-xs font-bold uppercase inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-              Fetch Leetify
-            </button>
-          </div>
-
-          {leetifyData || onlineIntel?.leetify ? (
-            <div className="pt-3 space-y-4 border-t-2 border-dashed border-[#18181b]/20">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="drawful-card-gold p-3 text-center">
-                  <div className="text-[9.5px] font-mono uppercase text-[#52525b]">Player</div>
-                  <div className="font-display text-base text-[#18181b] mt-1 truncate">{lp.name || '—'}</div>
-                </div>
-                <div className="drawful-card-green p-3 text-center">
-                  <div className="text-[9.5px] font-mono uppercase text-[#52525b]">Premier</div>
-                  <div className="font-display text-lg text-[#1f7a44] mt-1">{lRanks.premier ?? '—'}</div>
-                </div>
-                <div className="drawful-card-coral p-3 text-center">
-                  <div className="text-[9.5px] font-mono uppercase text-[#52525b]">FACEIT</div>
-                  <div className="font-display text-lg text-[#b43c2c] mt-1">{lRanks.faceit ?? '—'}</div>
-                </div>
-                <div className="drawful-card-magenta p-3 text-center">
-                  <div className="text-[9.5px] font-mono uppercase text-[#52525b]">Win Rate</div>
-                  <div className="font-display text-lg text-[#e6007e] mt-1">
-                    {typeof lp.winrate === 'number'
-                      ? `${(lp.winrate <= 1 ? lp.winrate * 100 : lp.winrate).toFixed(1)}%`
-                      : '—'}
-                  </div>
-                </div>
-              </div>
-
-              {lr && Object.keys(lr).length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                  <LeetifyRatingBar label="Aim" value={lr.aim} />
-                  <LeetifyRatingBar label="Positioning" value={lr.positioning} />
-                  <LeetifyRatingBar label="Utility" value={lr.utility} />
-                  <LeetifyRatingBar label="Opening" value={(lr.opening ?? 0) * 100} />
-                  <LeetifyRatingBar label="Clutch" value={(lr.clutch ?? 0) * 100} />
-                  <LeetifyRatingBar label="CT / T Avg" value={((lr.ct_leetify ?? 0) + (lr.t_leetify ?? 0)) * 50} />
-                </div>
-              )}
-
-              {((leetifyData || onlineIntel?.leetify)?.recent_matches || []).length > 0 && (
-                <div className="overflow-x-auto rounded-lg border-2 border-[#18181b]">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#f0ece1] text-[10px] font-mono font-bold uppercase text-[#52525b]">
-                        <th className="px-3 py-2">Map</th>
-                        <th className="px-3 py-2">Score</th>
-                        <th className="px-3 py-2">K/D/A</th>
-                        <th className="px-3 py-2 text-right">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {((leetifyData || onlineIntel?.leetify)?.recent_matches || []).slice(0, 10).map((rm, i) => {
-                        const dlKey = `prof-lf-${rm.id || i}`
-                        const copyUrl = rm.replay_url || rm.match_url || ''
-                        const isCopied = copiedKey === dlKey
-                        const isBusy = downloadingKey === dlKey
-                        return (
-                          <tr key={dlKey} className="border-t border-[#18181b]/15 text-xs">
-                            <td className="px-3 py-2 font-display text-[#18181b]">
-                              {formatMapName(rm.map_name || rm.map || 'Match')}
-                            </td>
-                            <td className="px-3 py-2 font-mono font-bold text-[#3f3f46]">
-                              {rm.outcome} {rm.score_display}
-                            </td>
-                            <td className="px-3 py-2 font-mono text-[#52525b]">
-                              {rm.kda_display || '—'}
-                            </td>
-                            <td className="px-3 py-2 text-right whitespace-nowrap space-x-1.5">
-                              {copyUrl && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopy(dlKey, copyUrl)}
-                                  className="drawful-btn-paper inline-flex items-center gap-1 px-2 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
-                                >
-                                  {isCopied ? <Check className="w-3 h-3 text-[#22864b]" /> : <Copy className="w-3 h-3" />}
-                                  {isCopied ? 'Copied' : 'Copy'}
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() => onDownloadLeetifyMatch && onDownloadLeetifyMatch(rm, dlKey)}
-                                className="drawful-btn-ink inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
-                              >
-                                {isBusy ? <Loader2 className="w-3 h-3 animate-spin" /> : <Download className="w-3 h-3" />}
-                                {rm.replay_url ? 'Download' : 'Leetify'}
-                              </button>
-                            </td>
-                          </tr>
-                        )
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="rounded-lg border-2 border-dashed border-[#18181b]/25 bg-[#f9f7f2] py-8 text-center text-xs font-mono text-[#52525b]">
-              Enter your SteamID64 and free Leetify API key above, then click <strong>Fetch Leetify</strong>.
-            </div>
-          )}
         </section>
       )}
     </div>

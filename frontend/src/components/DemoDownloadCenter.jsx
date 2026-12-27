@@ -7,11 +7,14 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileUp,
   FolderOpen,
   KeyRound,
   Loader2,
   Map as MapIcon,
   RefreshCw,
+  Server,
+  Trash2,
 } from 'lucide-react'
 import {
   api,
@@ -21,6 +24,12 @@ import {
   getCustomBackendUrl,
   isBrowserMode,
 } from '../api'
+import {
+  getStoredSteamServerMatches,
+  parseSteamGcpdInput,
+  removeStoredSteamServerMatch,
+  saveStoredSteamServerMatches,
+} from '../utils/steamGcpdParser'
 
 const MAP_THEMES = {
   de_mirage: { bg: 'from-[#d99b52] to-[#9b5b2a]', code: 'MIRAGE' },
@@ -137,23 +146,25 @@ export default function DemoDownloadCenter({
   profile,
   matches = [],
   steamMatches = [],
-  leetifyMatches = [],
   onProfileUpdated,
-  onLeetifyFetched,
   onUploaded,
   onDownloadSteamMatch,
-  onDownloadLeetifyMatch,
   onSteamMatchesChanged,
 }) {
-  const [sourceTab, setSourceTab] = useState('leetify') // valve | faceit | leetify | pending
+  const [sourceTab, setSourceTab] = useState('valve') // valve | faceit | pending
   const [selectedKey, setSelectedKey] = useState('')
   const [loadingTab, setLoadingTab] = useState(false)
   const [tabError, setTabError] = useState('')
   const [tabNotice, setTabNotice] = useState('')
   const [copiedId, setCopiedId] = useState('')
 
-  // Inline quick key inputs inside tabs if missing
-  const [quickLeetifyKey, setQuickLeetifyKey] = useState(profile?.leetify_api_key || '')
+  // Steam Server (replayXXX.valve.net / Steam Personal Game Data) matches
+  const [steamServerMatches, setSteamServerMatches] = useState([])
+  const [showSteamImporter, setShowSteamImporter] = useState(false)
+  const [steamPasteInput, setSteamPasteInput] = useState('')
+  const steamHtmlInputRef = useRef(null)
+
+  // Inline quick key inputs inside FACEIT tab if missing
   const [quickFaceitKey, setQuickFaceitKey] = useState(profile?.faceit_api_key || '')
   const [quickSteamId, setQuickSteamId] = useState(profile?.steam_id || '')
 
@@ -171,9 +182,13 @@ export default function DemoDownloadCenter({
   const folderInputRef = useRef(null)
 
   useEffect(() => {
-    setQuickLeetifyKey(profile?.leetify_api_key || '')
     setQuickFaceitKey(profile?.faceit_api_key || '')
     setQuickSteamId(profile?.steam_id || '')
+    if (profile?.id) {
+      setSteamServerMatches(getStoredSteamServerMatches(profile.id))
+    } else {
+      setSteamServerMatches([])
+    }
   }, [profile])
 
   const handleCopy = async (id, url) => {
@@ -184,30 +199,43 @@ export default function DemoDownloadCenter({
     }
   }
 
-  const refreshLeetify = useCallback(async (overrideSteamId, overrideKey) => {
-    const sid = (overrideSteamId ?? quickSteamId).trim()
-    const key = (overrideKey ?? quickLeetifyKey).trim()
-    if (!sid || !key) {
-      setTabError('Enter your SteamID64 and free Leetify API key below to load your CS2 matches & demos.')
-      return
-    }
-    setLoadingTab(true)
+  const handleParseSteamServerInput = (rawText) => {
+    if (!profile) return
     setTabError('')
     setTabNotice('')
-    try {
-      if (profile && (sid !== profile.steam_id || key !== profile.leetify_api_key)) {
-        const updated = await api.updateProfile(profile.id, { steam_id: sid, leetify_api_key: key })
-        if (onProfileUpdated) onProfileUpdated(updated)
-      }
-      const data = await api.fetchLeetifyStats({ steam_id: sid, api_key: key })
-      if (onLeetifyFetched) onLeetifyFetched(data)
-      setTabNotice(`Loaded ${(data.recent_matches || []).length} recent matches from Leetify!`)
-    } catch (err) {
-      setTabError(err.message || 'Could not load Leetify matches.')
-    } finally {
-      setLoadingTab(false)
+    const parsed = parseSteamGcpdInput(rawText, profile.display_name, profile.steam_id)
+    if (!parsed.length) {
+      setTabError(
+        'No Valve Steam server matches or replay*.valve.net demo links found in that input. Save your Steam Personal Game Data page (Ctrl+S) as .html or paste http://replayXXX.valve.net/730/...dem.bz2 links.',
+      )
+      return
     }
-  }, [profile, quickSteamId, quickLeetifyKey, onProfileUpdated, onLeetifyFetched])
+    const merged = saveStoredSteamServerMatches(profile.id, parsed)
+    setSteamServerMatches(merged)
+    setSteamPasteInput('')
+    setShowSteamImporter(false)
+    setSelectedKey(`srv-${parsed[0].id}`)
+    const withUrls = parsed.filter((p) => Boolean(p.demo_url)).length
+    setTabNotice(
+      `Imported ${parsed.length} Valve match${parsed.length === 1 ? '' : 'es'} (${withUrls} direct Steam server replay.valve.net download link${withUrls === 1 ? '' : 's'})!`,
+    )
+  }
+
+  const handleSteamHtmlFile = async (file) => {
+    if (!file) return
+    try {
+      const text = await file.text()
+      handleParseSteamServerInput(text)
+    } catch {
+      setTabError('Could not read the selected Steam HTML file.')
+    }
+  }
+
+  const handleRemoveSteamServerItem = (itemId) => {
+    if (!profile) return
+    const updated = removeStoredSteamServerMatch(profile.id, itemId)
+    setSteamServerMatches(updated)
+  }
 
   const refreshFaceit = useCallback(async (overrideSteamId, overrideKey) => {
     const sid = (overrideSteamId ?? quickSteamId).trim()
@@ -245,6 +273,8 @@ export default function DemoDownloadCenter({
     setTabError('')
     setTabNotice('')
     try {
+      const storedSrv = getStoredSteamServerMatches(profile.id)
+      setSteamServerMatches(storedSrv)
       if (profile.steam_id && profile.steam_auth_code && profile.last_share_code && profile.steam_api_key) {
         const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
         if (canBackend) {
@@ -262,7 +292,9 @@ export default function DemoDownloadCenter({
       }
       const list = await api.getSteamMatches(profile.id)
       if (onSteamMatchesChanged) onSteamMatchesChanged(list || [])
-      setTabNotice(`Showing ${matches.length} downloaded .dem file(s) and ${(list || []).length} Steam share code(s).`)
+      setTabNotice(
+        `Showing ${storedSrv.length} Steam server match(es), ${matches.length} parsed .dem file(s), and ${(list || []).length} share code(s).`,
+      )
     } catch (err) {
       setTabError(err.message || 'Steam sync failed.')
     } finally {
@@ -281,23 +313,6 @@ export default function DemoDownloadCenter({
 
   // Unified list of items for the active source tab
   const currentItems = useMemo(() => {
-    if (sourceTab === 'leetify') {
-      return leetifyMatches.map((rm, idx) => ({
-        key: `lf-${rm.id || idx}`,
-        kind: 'leetify',
-        map_name: rm.map_name || rm.map || 'CS2 Match',
-        score_display: rm.score_display || '—',
-        outcome: rm.outcome || '',
-        date: rm.finished_at,
-        duration_mins: rm.duration_mins || null,
-        subtitle: rm.kda_display ? `K/D/A ${rm.kda_display}` : (rm.data_source || 'Leetify'),
-        demo_url: rm.replay_url || '',
-        external_url: rm.match_url || '',
-        external_label: 'See on Leetify',
-        teams: rm.teams || [],
-        raw: rm,
-      }))
-    }
     if (sourceTab === 'faceit') {
       return faceitMatches.map((fm) => {
         const cached = faceitDetailsCache[fm.id]
@@ -319,6 +334,22 @@ export default function DemoDownloadCenter({
       })
     }
     if (sourceTab === 'valve') {
+      const serverItems = steamServerMatches.map((sm) => ({
+        key: `srv-${sm.id}`,
+        kind: 'steam_server',
+        server_id: sm.id,
+        map_name: sm.map_name || 'Valve Match',
+        score_display: sm.score_display || '—',
+        outcome: sm.outcome || '',
+        date: sm.date || '',
+        duration_mins: sm.duration_mins || null,
+        subtitle: sm.demo_url ? 'Steam Server (replay.valve.net)' : 'Expired on Valve servers',
+        downloaded: false,
+        demo_url: sm.demo_url || '',
+        external_url: '',
+        teams: sm.teams || [],
+        raw: sm,
+      }))
       const localItems = matches.map((m) => ({
         key: `local-${m.id}`,
         kind: 'local',
@@ -334,7 +365,7 @@ export default function DemoDownloadCenter({
         external_url: '',
         raw: m,
       }))
-      const steamItems = steamMatches
+      const shareCodeItems = steamMatches
         .filter((sm) => sm.status !== 'ANALYZED')
         .map((sm) => ({
           key: `steam-${sm.id}`,
@@ -350,10 +381,10 @@ export default function DemoDownloadCenter({
           external_url: '',
           raw: sm,
         }))
-      return [...localItems, ...steamItems]
+      return [...serverItems, ...localItems, ...shareCodeItems]
     }
     return []
-  }, [sourceTab, leetifyMatches, faceitMatches, faceitDetailsCache, matches, steamMatches])
+  }, [sourceTab, steamServerMatches, faceitMatches, faceitDetailsCache, matches, steamMatches])
 
   const selectedItem =
     currentItems.find((item) => item.key === selectedKey) || currentItems[0] || null
@@ -506,14 +537,76 @@ export default function DemoDownloadCenter({
 
   const handleDownloadItem = async (item) => {
     if (!item || !profile) return
+    setTabError('')
+    setTabNotice('')
+
     if (item.kind === 'steam') {
       if (onDownloadSteamMatch) await onDownloadSteamMatch(item.raw)
       return
     }
-    if (item.kind === 'leetify') {
-      if (onDownloadLeetifyMatch) await onDownloadLeetifyMatch(item.raw, item.key)
+
+    if (item.kind === 'steam_server') {
+      const url = item.demo_url
+      if (!url) {
+        setTabError('Valve expired this demo from Steam replay servers (Valve keeps GOTV demos for ~30 days).')
+        return
+      }
+      const canBackend = !isBrowserMode() || Boolean(getCustomBackendUrl())
+      if (canBackend) {
+        const qid = `srv-dl-${Date.now()}`
+        setQueue((prev) => [
+          {
+            id: qid,
+            name: `${formatMapName(item.map_name)} (${item.score_display})`,
+            source: 'Valve Steam Server',
+            status: 'parsing',
+            progress: 35,
+            detail: 'Downloading & decompressing .dem.bz2 from replay.valve.net...',
+          },
+          ...prev,
+        ])
+        setSourceTab('pending')
+        try {
+          const res = await api.downloadAndAnalyzeDemo({
+            profile_id: profile.id,
+            demo_url: url,
+            rank_tier: profile.rank_tier,
+          })
+          setQueue((prev) =>
+            prev.map((q) =>
+              q.id === qid
+                ? {
+                    ...q,
+                    status: 'done',
+                    progress: 100,
+                    matchId: res.match?.id,
+                    detail: `${formatMapName(res.match?.map_name)} (${res.match?.score_team}-${res.match?.score_enemy})`,
+                  }
+                : q,
+            ),
+          )
+          if (onUploaded) await onUploaded(res)
+        } catch (err) {
+          setQueue((prev) =>
+            prev.map((q) => (q.id === qid ? { ...q, status: 'error', detail: err.message } : q)),
+          )
+        }
+      } else {
+        const a = document.createElement('a')
+        a.href = url
+        a.target = '_blank'
+        a.rel = 'noreferrer'
+        a.download = ''
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        setTabNotice(
+          'Started direct download from Valve Steam server (replay.valve.net)! Extract the .dem from the .bz2 archive and drop it below (or run Start-CS2ReplayCoach.bat to auto-decompress & parse!).',
+        )
+      }
       return
     }
+
     if (item.kind === 'faceit') {
       const url = item.demo_url
       if (!url) {
@@ -556,7 +649,7 @@ export default function DemoDownloadCenter({
         document.body.appendChild(a)
         a.click()
         a.remove()
-        setTabNotice(`Started FACEIT demo download! Extract if compressed and use "Pick CS2 Replays Folder" to parse it.`)
+        setTabNotice('Started FACEIT demo download! Extract if compressed and use "Pick CS2 Replays Folder" to parse it.')
       }
     }
   }
@@ -564,7 +657,7 @@ export default function DemoDownloadCenter({
   const handleDownloadAll = async () => {
     const downloadable = currentItems.filter((item) => !item.downloaded && (item.demo_url || item.kind === 'steam'))
     if (!downloadable.length) {
-      setTabError('No downloadable demo links in this tab yet. Click Refresh or connect your API key first.')
+      setTabError('No downloadable demo links in this tab yet. Import your Steam matches or connect FACEIT first.')
       return
     }
     for (const item of downloadable.slice(0, 6)) {
@@ -573,16 +666,117 @@ export default function DemoDownloadCenter({
   }
 
   const activePendingCount = queue.filter((q) => q.status === 'queued' || q.status === 'parsing').length
+  const valveCount =
+    steamServerMatches.length +
+    matches.length +
+    steamMatches.filter((sm) => sm.status !== 'ANALYZED').length
+
+  const renderSteamImporterCard = () => (
+    <div className="drawful-card-gold p-5 space-y-3.5 text-left">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="font-display text-lg text-[#18181b] flex items-center gap-2">
+            <Server className="w-4 h-4 text-[#e6007e]" />
+            Download Valve CS2 Demos Straight from Steam Servers
+          </h3>
+          <p className="text-xs font-mono text-[#52525b] mt-0.5">
+            Pulls your match list, full 10-player scoreboards &amp; direct{' '}
+            <code className="font-bold text-[#18181b]">http://replayXXX.valve.net/730/...dem.bz2</code>{' '}
+            Steam server URLs straight from Valve&apos;s official Personal Game Data page!
+          </p>
+        </div>
+        {showSteamImporter && currentItems.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowSteamImporter(false)}
+            className="drawful-btn-paper px-2.5 py-1 text-[10px] font-mono font-bold uppercase cursor-pointer"
+          >
+            Close
+          </button>
+        )}
+      </div>
+
+      {/* Step 1: Open Steam Personal Game Data */}
+      <div className="flex flex-wrap items-center gap-2">
+        <a
+          href="https://steamcommunity.com/my/gcpd/730?tab=matchhistorypremier"
+          target="_blank"
+          rel="noreferrer"
+          className="drawful-btn-ink px-3 py-1.5 text-[11px] font-mono font-bold uppercase inline-flex items-center gap-1.5"
+        >
+          1. Open Steam Premier History
+          <ExternalLink className="w-3 h-3 text-[#e6007e]" />
+        </a>
+        <a
+          href="https://steamcommunity.com/my/gcpd/730?tab=matchhistorycompetitivepermap"
+          target="_blank"
+          rel="noreferrer"
+          className="drawful-btn-paper px-3 py-1.5 text-[11px] font-mono font-bold uppercase inline-flex items-center gap-1.5"
+        >
+          Open Steam Competitive History
+          <ExternalLink className="w-3 h-3" />
+        </a>
+      </div>
+
+      {/* Step 2: Load Saved HTML or Paste replay.valve.net URLs */}
+      <div className="rounded-lg bg-[#fffdf8] border-2 border-[#18181b]/75 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-mono font-bold text-[#18181b]">
+            2. Press <kbd className="px-1.5 py-0.5 rounded bg-[#f0ece1] border border-[#18181b]">Ctrl+S</kbd> on Steam&apos;s page and load the saved <code>.html</code> — or paste Steam server links below:
+          </span>
+          <button
+            type="button"
+            onClick={() => steamHtmlInputRef.current?.click()}
+            className="drawful-btn-magenta px-3 py-1.5 text-[10.5px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            Load Saved Steam .html
+          </button>
+          <input
+            ref={steamHtmlInputRef}
+            type="file"
+            accept=".html,.htm,.txt"
+            onChange={(e) => {
+              handleSteamHtmlFile(e.target.files?.[0])
+              e.target.value = ''
+            }}
+            className="sr-only"
+          />
+        </div>
+
+        <textarea
+          rows={2}
+          value={steamPasteInput}
+          onChange={(e) => setSteamPasteInput(e.target.value)}
+          placeholder="Paste one or more http://replay123.valve.net/730/...dem.bz2 links (right-click 'Download GOTV Replay' → Copy Link) or Steam page HTML..."
+          className="drawful-input w-full px-3 py-2 text-xs font-mono resize-y"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[10px] font-mono text-[#52525b]">
+            Already downloaded demos in CS2? Click <strong>Pick CS2 Replays Folder</strong> in the toolbar above.
+          </span>
+          <button
+            type="button"
+            disabled={!steamPasteInput.trim()}
+            onClick={() => handleParseSteamServerInput(steamPasteInput)}
+            className="drawful-btn-ink px-4 py-1.5 text-[11px] font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45"
+          >
+            <Download className="w-3.5 h-3.5 text-[#e6007e]" />
+            Import Steam Server Matches
+          </button>
+        </div>
+      </div>
+    </div>
+  )
 
   return (
     <section className="drawful-card overflow-hidden">
-      {/* Top Source Tabs (CS Demo Manager Style) */}
+      {/* Top Source Tabs (CS Demo Manager Style — Valve/Steam, FACEIT, Pending) */}
       <div className="px-4 pt-3 border-b-2 border-[#18181b] bg-[#f0ece1] flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1">
           {[
-            { key: 'valve', label: `Valve / Local (${matches.length + steamMatches.length})` },
+            { key: 'valve', label: `Valve / Steam (${valveCount})` },
             { key: 'faceit', label: `FACEIT${faceitMatches.length ? ` (${faceitMatches.length})` : ''}` },
-            { key: 'leetify', label: `Leetify${leetifyMatches.length ? ` (${leetifyMatches.length})` : ''}` },
             { key: 'pending', label: `Pending Downloads${queue.length ? ` (${activePendingCount || queue.length})` : ''}` },
           ].map((t) => {
             const active = sourceTab === t.key
@@ -615,8 +809,7 @@ export default function DemoDownloadCenter({
             type="button"
             disabled={loadingTab}
             onClick={() => {
-              if (sourceTab === 'leetify') refreshLeetify()
-              else if (sourceTab === 'faceit') refreshFaceit()
+              if (sourceTab === 'faceit') refreshFaceit()
               else refreshValve()
             }}
             className="drawful-btn-paper px-3 py-1.5 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
@@ -633,6 +826,21 @@ export default function DemoDownloadCenter({
             >
               <Download className="w-3.5 h-3.5 text-[#e6007e]" />
               Download All
+            </button>
+          )}
+
+          {sourceTab === 'valve' && (
+            <button
+              type="button"
+              onClick={() => setShowSteamImporter((v) => !v)}
+              className={`px-3 py-1.5 rounded-md border-2 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer ${
+                showSteamImporter
+                  ? 'bg-[#e6007e] text-[#fffdf8] border-[#18181b]'
+                  : 'drawful-btn-paper'
+              }`}
+            >
+              <Server className="w-3.5 h-3.5" />
+              Import from Steam Servers
             </button>
           )}
 
@@ -671,7 +879,7 @@ export default function DemoDownloadCenter({
         )}
       </div>
 
-      {/* Notices / Inline Quick Key Setup if current tab has 0 items */}
+      {/* Notices */}
       {(tabError || tabNotice) && (
         <div className="px-4 pt-3 space-y-2">
           {tabError && (
@@ -689,6 +897,13 @@ export default function DemoDownloadCenter({
         </div>
       )}
 
+      {/* Optional toggleable Steam Server Importer drawer above split pane */}
+      {sourceTab === 'valve' && showSteamImporter && currentItems.length > 0 && (
+        <div className="p-4 border-b-2 border-[#18181b]/15 bg-[#f9f7f2]">
+          {renderSteamImporterCard()}
+        </div>
+      )}
+
       {/* PENDING DOWNLOADS VIEW */}
       {sourceTab === 'pending' ? (
         <div className="p-5 space-y-3">
@@ -696,7 +911,7 @@ export default function DemoDownloadCenter({
             <div className="py-10 text-center text-xs font-mono text-[#52525b] space-y-2">
               <Download className="w-7 h-7 mx-auto text-[#e6007e]" />
               <p className="font-display text-base text-[#18181b]">No Pending Downloads</p>
-              <p>Click <strong>Download All</strong> or <strong>Pick CS2 Replays Folder</strong> to monitor demo imports here.</p>
+              <p>Click <strong>Download</strong> on any Steam Server or FACEIT match, or click <strong>Pick CS2 Replays Folder</strong> to monitor demo imports here.</p>
             </div>
           ) : (
             queue.map((q) => (
@@ -742,53 +957,8 @@ export default function DemoDownloadCenter({
         </div>
       ) : currentItems.length === 0 ? (
         /* Guided 1-Click Connect Card when a Source Tab has 0 matches yet */
-        <div className="p-6 max-w-xl mx-auto space-y-4">
-          {sourceTab === 'leetify' && (
-            <div className="drawful-card-green p-5 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="font-display text-lg text-[#18181b] flex items-center gap-2">
-                  <KeyRound className="w-4 h-4 text-[#22864b]" />
-                  Load Your Valve Premier &amp; MM Demos via Leetify
-                </h3>
-                <a
-                  href="https://leetify.com/app/developer"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="drawful-btn-paper px-2.5 py-1 text-[10px] font-mono font-bold inline-flex items-center gap-1"
-                >
-                  Free API Key <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-              <p className="text-xs font-mono text-[#52525b]">
-                Works <strong>directly on this website</strong> — loads your recent matches with full 10-player scoreboards and demo download links!
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={quickSteamId}
-                  onChange={(e) => setQuickSteamId(e.target.value)}
-                  placeholder="SteamID64 (76561198...)"
-                  className="drawful-input px-3 py-2 text-xs font-mono"
-                />
-                <input
-                  type="password"
-                  value={quickLeetifyKey}
-                  onChange={(e) => setQuickLeetifyKey(e.target.value)}
-                  placeholder="Leetify Free API Key"
-                  className="drawful-input px-3 py-2 text-xs font-mono"
-                />
-              </div>
-              <button
-                type="button"
-                disabled={loadingTab}
-                onClick={() => refreshLeetify()}
-                className="drawful-btn-ink px-4 py-2 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                {loadingTab ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                Fetch Leetify Matches
-              </button>
-            </div>
-          )}
+        <div className="p-6 max-w-2xl mx-auto space-y-4">
+          {sourceTab === 'valve' && renderSteamImporterCard()}
 
           {sourceTab === 'faceit' && (
             <div className="drawful-card-coral p-5 space-y-3">
@@ -833,28 +1003,6 @@ export default function DemoDownloadCenter({
               >
                 {loadingTab ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
                 Fetch FACEIT Matches
-              </button>
-            </div>
-          )}
-
-          {sourceTab === 'valve' && (
-            <div className="drawful-card-gold p-5 space-y-3 text-center">
-              <FolderOpen className="w-8 h-8 mx-auto text-[#e6007e]" />
-              <h3 className="font-display text-lg text-[#18181b]">
-                Import Your Valve CS2 Replays Folder in 1 Click
-              </h3>
-              <p className="text-xs font-mono text-[#52525b]">
-                Click <strong>Pick CS2 Replays Folder</strong> above and choose{' '}
-                <code className="font-bold text-[#18181b]">...\Counter-Strike Global Offensive\game\csgo\replays</code>{' '}
-                to batch-load all your downloaded Valve demos right on the website!
-              </p>
-              <button
-                type="button"
-                onClick={() => folderInputRef.current?.click()}
-                className="drawful-btn-magenta px-4 py-2 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
-              >
-                <FolderOpen className="w-3.5 h-3.5" />
-                Pick CS2 Replays Folder
               </button>
             </div>
           )}
@@ -911,7 +1059,7 @@ export default function DemoDownloadCenter({
                       {item.downloaded ? (
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#22864b] shrink-0" title="Downloaded & Parsed" />
                       ) : (
-                        <Download className="w-3.5 h-3.5 text-[#c86455] shrink-0" title="Ready to Download" />
+                        <Download className="w-3.5 h-3.5 text-[#c86455] shrink-0" title="Ready to Download from Steam Server" />
                       )}
                     </div>
                   </div>
@@ -923,7 +1071,7 @@ export default function DemoDownloadCenter({
           {/* Right Selected Match Detail & 10-Player Scoreboard */}
           {selectedItem && (
             <div className="p-4 lg:p-5 space-y-4 bg-[#fffdf8]">
-              {/* Action Strip (matches CS Demo Manager screenshot!) */}
+              {/* Action Strip */}
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b-2 border-dashed border-[#18181b]/20">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {!selectedItem.downloaded && (
@@ -933,7 +1081,11 @@ export default function DemoDownloadCenter({
                       className="drawful-btn-ink px-3.5 py-1.5 text-xs font-mono font-bold uppercase inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5 text-[#e6007e]" />
-                      {selectedItem.kind === 'steam' ? 'Download in CS2' : 'Download'}
+                      {selectedItem.kind === 'steam_server'
+                        ? 'Download from Steam Server'
+                        : selectedItem.kind === 'steam'
+                        ? 'Download in CS2'
+                        : 'Download'}
                     </button>
                   )}
 
@@ -975,7 +1127,7 @@ export default function DemoDownloadCenter({
                       ) : (
                         <Copy className="w-3.5 h-3.5" />
                       )}
-                      {copiedId === selectedItem.key ? 'Copied!' : 'Copy Demo Link'}
+                      {copiedId === selectedItem.key ? 'Copied!' : 'Copy Steam Demo Link'}
                     </button>
                   )}
 
@@ -989,6 +1141,17 @@ export default function DemoDownloadCenter({
                       {selectedItem.external_label || 'Open Match'}
                       <ExternalLink className="w-3 h-3" />
                     </a>
+                  )}
+
+                  {selectedItem.kind === 'steam_server' && selectedItem.server_id && (
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveSteamServerItem(selectedItem.server_id)}
+                      className="p-1.5 rounded hover:bg-[#fff0ed] text-[#71717a] hover:text-[#b43c2c] cursor-pointer"
+                      title="Remove from list"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   )}
                 </div>
 
@@ -1014,12 +1177,14 @@ export default function DemoDownloadCenter({
                   <p className="font-display text-base text-[#18181b]">
                     {selectedItem.kind === 'steam'
                       ? `Steam Share Code: ${selectedItem.subtitle}`
+                      : selectedItem.kind === 'steam_server'
+                      ? 'Direct Valve Steam Server Replay Ready'
                       : 'Scoreboard Preview Unavailable Before Download'}
                   </p>
                   <p>
                     {selectedItem.kind === 'steam'
                       ? 'Click "Download in CS2" above, then use "Pick CS2 Replays Folder" to parse the full 10-player scoreboard, 2D Replay & Round Coach.'
-                      : 'Click Download above to fetch the demo and view full tick-by-tick stats.'}
+                      : 'Click "Download from Steam Server" above to fetch the .dem.bz2 directly from Valve and inspect full 2D Replay & Round Coach.'}
                   </p>
                 </div>
               )}
